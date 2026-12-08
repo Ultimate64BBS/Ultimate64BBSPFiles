@@ -1,0 +1,45 @@
+name: CI
+
+# Builds every PFile in this repo, runs its tests, and packs the release zip (kept as a build artifact).
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # The board's SDK (sdk/pfbuild.py, sdk/u64bbs.inc). If the board repo is private, this needs a
+      # token with read access, stored as the secret SDK_READ_TOKEN.
+      - uses: actions/checkout@v4
+        with:
+          repository: Ultimate64BBS/Ultimate64BBS
+          path: sdk-src
+          token: ${{ secrets.SDK_READ_TOKEN || github.token }}
+
+      - name: Install 64tass and py65
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y 64tass
+          python3 -m pip install py65
+
+      - name: Test Minesweeper on the 6502 simulator
+        env:
+          U64BBS_SDK: ${{ github.workspace }}/sdk-src/sdk
+        run: python3 MINES/tests/minesim.py -v
+
+      - name: Build and pack the release (CI version)
+        env:
+          U64BBS_SDK: ${{ github.workspace }}/sdk-src/sdk
+        run: python3 scripts/release.py "ci-${{ github.run_number }}"
+
+      - name: Keep the package
+        uses: actions/upload-artifact@v4
+        with:
+          name: pfiles-ci-${{ github.run_number }}
+          path: release/

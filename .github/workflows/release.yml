@@ -1,0 +1,49 @@
+name: Release
+
+# Push a version tag to publish: git tag v1.0.0 && git push origin v1.0.0
+# The tests run first; a failing test publishes nothing.
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/checkout@v4
+        with:
+          repository: Ultimate64BBS/Ultimate64BBS
+          path: sdk-src
+          token: ${{ secrets.SDK_READ_TOKEN || github.token }}
+
+      - name: Install 64tass and py65
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y 64tass
+          python3 -m pip install py65
+
+      - name: Test
+        env:
+          U64BBS_SDK: ${{ github.workspace }}/sdk-src/sdk
+        run: python3 MINES/tests/minesim.py -v
+
+      - name: Build and pack
+        env:
+          U64BBS_SDK: ${{ github.workspace }}/sdk-src/sdk
+        run: python3 scripts/release.py "${GITHUB_REF_NAME}"
+
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          PRE=""
+          case "$TAG" in *-*) PRE="--prerelease" ;; esac
+          gh release create "$TAG" release/*.zip release/SHA256SUMS.txt \
+            --title "$TAG" --generate-notes $PRE

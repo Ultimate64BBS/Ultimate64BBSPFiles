@@ -1,0 +1,553 @@
+#!/usr/bin/env python3
+"""minesim.py - tests for the Minesweeper PFile, run on the py65 6502 simulator.
+
+  python3 MINES/tests/minesim.py -v
+
+Needs 64tass on the PATH and py65 (pip install py65). The sdk/u64bbs.inc of the board repo is found through
+$U64BBS_SDK, or else in the sibling folder Ultimate64BBS/sdk. The PFile is assembled the way sdk/pfbuild.py does
+it, loaded at $E000 and run. The service table ($FC00 and up) is not code here: when the PFile calls an entry,
+the test does the service in Python (strings, the store, the caller's terminal, random numbers) and returns.
+
+Some tests set the board by hand (mines, revealed squares, flags) so each case is small and known.
+"""
+import os
+import random
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from py65.devices.mpu6502 import MPU
+from py65.memory import ObservableMemory
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+MINES = os.path.dirname(HERE)
+REPO = os.path.dirname(MINES)
+SRC = os.path.join(MINES, "minesweeper.asm")
+SDK = os.environ.get("U64BBS_SDK") or os.path.join(REPO, "..", "Ultimate64BBS", "sdk")
+
+W, H = 38, 15
+PH_PLAY, PH_ANY, PH_QUIT, PH_AGAIN, PH_DONE = 1, 2, 3, 4, 5
+STAY, LEAVE = 0, 1
+SENT = 0x0002          # the top-level call returns here (we push 0x0001, RTS adds 1)
+ESC = 27
+UP, DOWN, RIGHT, LEFT = b"A", b"B", b"C", b"D"
+
+
+def build():
+    """Assemble the PFile; return (bytes, labels)."""
+    if not os.path.isfile(os.path.join(SDK, "u64bbs.inc")):
+        raise SystemExit("u64bbs.inc not found in %s (set U64BBS_SDK)" % SDK)
+    out = tempfile.mkdtemp(prefix="minesim-")
+    pf = os.path.join(out, "MINES.PF")
+    lbl = os.path.join(out, "mines.lbl")
+    r = subprocess.run(["64tass", "-b", "-C", "-B", "-I", SDK, "-o", pf, "-l", lbl, SRC],
+                       capture_output=True, text=True)
+    if r.returncode:
+        raise SystemExit("64tass failed:\n" + r.stdout + r.stderr)
+    with open(pf, "rb") as f:
+        data = f.read()
+    labels = {}
+    with open(lbl) as f:
+        for line in f:
+            m = re.match(r"\s*(\S+)\s*=\s*(\$?)([0-9a-fA-F]+)", line)
+            if m:
+                labels[m.group(1)] = int(m.group(3), 16) if m.group(2) else int(m.group(3))
+    return data, labels
+
+
+PF, LABELS = build()
+
+
+class Board:
+    """One caller on one PFile: the 6502, its memory, and the service table in Python."""
+
+    def __init__(self, seed=1):
+        self.L = LABELS
+        self.mem = ObservableMemory()
+        for i, b in enumerate(PF):
+            self.mem[0xE000 + i] = b
+        self.mpu = MPU(memory=self.mem)
+        self.rng = random.Random(seed)
+        self.term = 1          # 1 = ANSI
+        self.cols = 80
+        self.store = {}        # record -> 32 bytes
+        self.out = []          # text the PFile printed for the current event
+        self.svc = {}
+        for name, addr in self.L.items():
+            if name.startswith("api_") and 0xFC00 <= addr < 0xFD00:
+                self.svc[addr] = name
+        self.handlers = {
+            "api_term": self._term, "api_mode": self._ok, "api_flush": self._ok,
+            "api_mci": self._say_str, "api_print": self._say_str, "api_putc": self._putc,
+            "api_num": self._num, "api_rand": self._rand, "api_user": self._user,
+            "api_store_get": self._store_get, "api_store_put": self._store_put,
+        }
+
+    # ---- the 6502 -------------------------------------------------------------------------
+    def _push(self, v):
+        self.mem[0x100 + self.mpu.sp] = v & 0xFF
+        self.mpu.sp = (self.mpu.sp - 1) & 0xFF
+
+    def _pop(self):
+        self.mpu.sp = (self.mpu.sp + 1) & 0xFF
+        return self.mem[0x100 + self.mpu.sp]
+
+    def _rts(self):
+        lo = self._pop()
+        hi = self._pop()
+        self.mpu.pc = (((hi << 8) | lo) + 1) & 0xFFFF
+
+    def call(self, addr, a=0, x=0, y=0):
+        """Run the 6502 from addr until it returns. Returns A; carry is in self.carry()."""
+        self.mpu.pc = addr
+        self.mpu.a, self.mpu.x, self.mpu.y = a & 0xFF, x & 0xFF, y & 0xFF
+        self._push(0x00)
+        self._push(0x01)
+        steps = 0
+        while self.mpu.pc != SENT:
+            name = self.svc.get(self.mpu.pc)
+            if name:
+                handler = self.handlers.get(name)
+                if handler is None:
+                    raise RuntimeError("service not simulated: " + name)
+                handler()
+                self._rts()
+                continue
+            self.mpu.step()
+            steps += 1
+            if steps > 50_000_000:
+                raise RuntimeError("runaway at $%04X" % self.mpu.pc)
+        return self.mpu.a
+
+    def carry(self):
+        return bool(self.mpu.p & 1)
+
+    # ---- the service table ----------------------------------------------------------------
+    def _ok(self):
+        self._setc(False)
+
+    def _setc(self, c):
+        self.mpu.p = (self.mpu.p | 1) if c else (self.mpu.p & ~1)
+
+    def _term(self):
+        self.mpu.a = self.term
+        self.mpu.x = self.cols
+        self._setc(False)
+
+    def _str(self):
+        addr = (self.mpu.y << 8) | self.mpu.a
+        buf = bytearray()
+        while True:
+            c = self.mem[addr]
+            if c == 0:
+                break
+            buf.append(c)
+            addr = (addr + 1) & 0xFFFF
+        return bytes(buf)
+
+    def _say_str(self):
+        self.out.append(self._str())
+        self._setc(False)
+
+    def _putc(self):
+        self.out.append(bytes([self.mpu.a]))
+
+    def _num(self):
+        self.out.append(str((self.mpu.y << 8) | self.mpu.a).encode())
+
+    def _rand(self):
+        self.mpu.a = self.rng.randrange(256)
+
+    def _user(self):
+        for i, c in enumerate(b"tester\0"):
+            self.mem[0x0340 + i] = c
+        self.mpu.a = 0x40
+        self.mpu.y = 0x03
+        self._setc(False)
+
+    def _store_get(self):
+        rec = self.mpu.a
+        buf = self.mpu.x | (self.mpu.y << 8)
+        if rec not in self.store:
+            self._setc(True)
+            return
+        for i, b in enumerate(self.store[rec]):
+            self.mem[buf + i] = b
+        self._setc(False)
+
+    def _store_put(self):
+        rec = self.mpu.a
+        buf = self.mpu.x | (self.mpu.y << 8)
+        self.store[rec] = bytes(self.mem[buf + i] for i in range(32))
+        self._setc(False)
+
+    # ---- the caller ------------------------------------------------------------------------
+    def start(self, term=1):
+        """The caller types the command: pf_enter. Returns A (STAY or LEAVE)."""
+        self.term = term
+        self.out = []
+        a = self.call(self.L["pf_enter"], a=0, y=0)
+        return a
+
+    def key(self, ch):
+        """One key (after api_mode 1): pf_input with A = the byte, Y = 0."""
+        self.out = []
+        if isinstance(ch, str):
+            ch = ord(ch)
+        return self.call(self.L["pf_input"], a=ch, y=0)
+
+    def keys(self, s):
+        for ch in s:
+            self.key(ch)
+
+    def arrow(self, letter):
+        """An ANSI cursor key: ESC [ letter."""
+        self.key(ESC)
+        self.key(ord("["))
+        return self.key(letter[0])
+
+    def text(self):
+        return b"".join(self.out).decode("latin-1")
+
+    # ---- the board -------------------------------------------------------------------------
+    def byte(self, name):
+        return self.mem[self.L[name]]
+
+    def setb(self, name, v):
+        self.mem[self.L[name]] = v & 0xFF
+
+    def word(self, name):
+        base = self.L[name]
+        return self.mem[base] | (self.mem[base + 1] << 8)
+
+    def _bit(self, mp, x, y):
+        i = y * W + x
+        return self.L[mp] + (i >> 3), 1 << (i & 7)
+
+    def get(self, mp, x, y):
+        addr, bit = self._bit(mp, x, y)
+        return bool(self.mem[addr] & bit)
+
+    def put(self, mp, x, y, on=True):
+        addr, bit = self._bit(mp, x, y)
+        self.mem[addr] = (self.mem[addr] | bit) if on else (self.mem[addr] & ~bit & 0xFF)
+
+    def layout(self, mines=(), revealed=(), flags=()):
+        """Set the squares: mines, revealed and flagged. Everything else is hidden and safe."""
+        for mp in ("M_MINE", "M_REV", "M_FLG"):
+            for i in range(72):
+                self.mem[self.L[mp] + i] = 0
+        for x, y in mines:
+            self.put("M_MINE", x, y)
+        for x, y in revealed:
+            self.put("M_REV", x, y)
+        for x, y in flags:
+            self.put("M_FLG", x, y)
+
+    def mine_count(self):
+        return sum(self.get("M_MINE", x, y) for y in range(H) for x in range(W))
+
+    def revealed_count(self):
+        return sum(self.get("M_REV", x, y) for y in range(H) for x in range(W))
+
+    def place_cursor(self, x, y):
+        self.setb("cx", x)
+        self.setb("cy", y)
+
+    def store_rec(self, rec):
+        return self.store.get(rec)
+
+
+def new_board(**kw):
+    b = Board()
+    b.start()
+    return b
+
+
+class Header(unittest.TestCase):
+    def test_header_and_abi(self):
+        self.assertEqual(PF[0:2], b"PF")
+        self.assertEqual(PF[2] | (PF[3] << 8), 1, "ABI must be 1")
+        self.assertEqual(PF[8], 0x4C)
+        self.assertEqual(PF[8 + 1] | (PF[8 + 2] << 8), LABELS["pf_enter"])
+        self.assertEqual(PF[11], 0x4C)
+        self.assertEqual(PF[11 + 1] | (PF[11 + 2] << 8), LABELS["pf_input"])
+
+    def test_fits_a_part(self):
+        self.assertLess(len(PF), 4096, "a part must be under 4096 bytes")
+        self.assertLessEqual(len(PF), 4080 + 16)
+
+
+class Start(unittest.TestCase):
+    def test_non_ansi_caller_is_sent_away(self):
+        for term in (0, 2):
+            b = Board()
+            self.assertEqual(b.start(term=term), LEAVE)
+            self.assertIn("needs an ANSI terminal", b.text())
+
+    def test_ansi_start_places_ten_mines_and_draws_the_board(self):
+        b = Board()
+        self.assertEqual(b.start(term=1), STAY)
+        self.assertFalse(b.carry())
+        self.assertEqual(b.byte("phase"), PH_PLAY)
+        self.assertEqual(b.byte("mines"), 10)
+        self.assertEqual(b.mine_count(), 10)
+        self.assertEqual(b.revealed_count(), 0)
+        self.assertEqual(b.word("moves"), 0)
+        self.assertIn("ARROW KEYS", b.text())  # the control line is drawn at start
+
+    def test_the_frame_is_drawn(self):
+        b = Board()
+        b.start()
+        self.assertIn("Minesweeper!", b.text())
+
+
+class Geometry(unittest.TestCase):
+    def test_neighbour_count(self):
+        b = new_board()
+        b.layout(mines=[(0, 0), (1, 0), (0, 1)])
+        for (x, y), want in [((1, 1), 3), ((5, 5), 0), ((2, 0), 1), ((0, 2), 1)]:
+            b.setb("ax", x)
+            b.setb("ay", y)
+            self.assertEqual(b.call(b.L["count_adj"]), want, "count at (%d,%d)" % (x, y))
+
+    def test_cursor_wraps_at_every_edge(self):
+        b = new_board()
+        b.place_cursor(0, 0)
+        b.arrow(LEFT)
+        self.assertEqual((b.byte("cx"), b.byte("cy")), (W - 1, 0))
+        b.arrow(UP)
+        self.assertEqual((b.byte("cx"), b.byte("cy")), (W - 1, H - 1))
+        b.arrow(RIGHT)
+        self.assertEqual((b.byte("cx"), b.byte("cy")), (0, H - 1))
+        b.arrow(DOWN)
+        self.assertEqual((b.byte("cx"), b.byte("cy")), (0, 0))
+
+    def test_plain_letters_are_not_arrows(self):
+        b = new_board()
+        b.place_cursor(3, 3)
+        b.keys("dwsa")
+        self.assertEqual((b.byte("cx"), b.byte("cy")), (3, 3))
+
+
+class Play(unittest.TestCase):
+    def test_reveal_a_safe_square_counts_a_move(self):
+        b = new_board()
+        # (5,5) has a mine next to it, so it is a number: no flood, the game goes on
+        b.layout(mines=[(6, 5), (30, 10), (31, 10), (32, 10), (33, 10), (34, 10),
+                        (30, 11), (31, 11), (32, 11), (33, 11)])
+        b.setb("mines", 10)
+        b.place_cursor(5, 5)
+        b.key(" ")
+        self.assertTrue(b.get("M_REV", 5, 5))
+        self.assertEqual(b.revealed_count(), 1)
+        self.assertEqual(b.word("moves"), 1)
+        self.assertEqual(b.byte("phase"), PH_PLAY)
+        self.assertNotIn("BOOM", b.text())
+
+    def test_a_blank_square_floods_the_field(self):
+        # one mine in the far corner: revealing the opposite corner clears every other square
+        b = new_board()
+        b.layout(mines=[(W - 1, H - 1)])
+        b.setb("mines", 1)
+        b.place_cursor(0, 0)
+        b.key(" ")
+        self.assertEqual(b.revealed_count(), W * H - 1, "every square but the mine is revealed")
+        self.assertEqual(b.byte("phase"), PH_AGAIN, "the last mine left hidden wins the game")
+        self.assertIn("Congratulations", b.text())
+
+    def test_the_flood_fill_clears_a_field_with_mines_scattered(self):
+        rng = random.Random(7)
+        cells = [(x, y) for y in range(H) for x in range(W)]
+        mines = rng.sample(cells[1:], 40)               # keep (0,0) free
+        b = new_board()
+        b.layout(mines=mines)
+        b.setb("mines", 40)
+        b.place_cursor(0, 0)
+        b.key(" ")
+        self.assertGreater(b.revealed_count(), 0)
+        for y in range(H):
+            for x in range(W):
+                if b.get("M_REV", x, y):
+                    self.assertFalse(b.get("M_MINE", x, y), "a mine was revealed at (%d,%d)" % (x, y))
+        if b.byte("phase") == PH_AGAIN:
+            self.assertEqual(b.revealed_count(), W * H - 40)
+
+    def test_a_mine_ends_the_game_and_costs_ten_from_the_count(self):
+        b = new_board()
+        b.layout(mines=[(3, 3), (20, 9)])
+        b.setb("mines", 30)
+        b.place_cursor(3, 3)
+        b.key(" ")
+        self.assertEqual(b.byte("phase"), PH_AGAIN)
+        self.assertIn("BOOM", b.text())
+        self.assertEqual(b.byte("mines"), 20)
+        self.assertEqual(b.store_rec(2)[1], 1, "one mine hit in record 2")
+
+    def test_the_mine_count_never_goes_below_ten(self):
+        b = new_board()
+        b.layout(mines=[(3, 3)])
+        b.setb("mines", 10)
+        b.place_cursor(3, 3)
+        b.key(" ")
+        self.assertEqual(b.byte("mines"), 10)
+
+    def test_the_mine_count_steps_of_ten_on_a_win(self):
+        b = new_board()
+        mines = [(x, 14) for x in range(10)]
+        b.layout(mines=mines)
+        b.setb("mines", 10)
+        # reveal every square that is not a mine, leave the cursor on a safe one
+        revealed = [(x, y) for y in range(H) for x in range(W) if (x, y) not in mines]
+        for x, y in revealed[:-1]:
+            b.put("M_REV", x, y)
+        last = revealed[-1]
+        b.place_cursor(*last)
+        b.key(" ")
+        self.assertEqual(b.byte("phase"), PH_AGAIN)
+        self.assertEqual(b.byte("mines"), 20)
+
+    def test_a_win_at_the_top_keeps_110(self):
+        b = new_board()
+        mines = [(x, 14) for x in range(10)]
+        b.layout(mines=mines)
+        b.setb("mines", 110)
+        revealed = [(x, y) for y in range(H) for x in range(W) if (x, y) not in mines]
+        for x, y in revealed[:-1]:
+            b.put("M_REV", x, y)
+        b.place_cursor(*revealed[-1])
+        b.key(" ")
+        self.assertEqual(b.byte("mines"), 110)
+
+
+class Flags(unittest.TestCase):
+    def test_f_flags_and_unflags_a_hidden_square(self):
+        b = new_board()
+        b.layout()
+        b.place_cursor(4, 4)
+        b.key("F")
+        self.assertTrue(b.get("M_FLG", 4, 4))
+        b.key("F")
+        self.assertFalse(b.get("M_FLG", 4, 4))
+
+    def test_a_flag_blocks_a_reveal(self):
+        b = new_board()
+        b.layout(mines=[(30, 10)], flags=[(4, 4)])
+        b.place_cursor(4, 4)
+        b.key(" ")
+        self.assertEqual(b.word("moves"), 0)
+        self.assertFalse(b.get("M_REV", 4, 4))
+
+    def test_a_revealed_square_cannot_be_flagged(self):
+        b = new_board()
+        b.layout(mines=[(30, 10)], revealed=[(4, 4)])
+        b.place_cursor(4, 4)
+        b.key("F")
+        self.assertFalse(b.get("M_FLG", 4, 4))
+
+
+class Menus(unittest.TestCase):
+    def test_help_returns_on_any_key(self):
+        b = new_board()
+        b.key("H")
+        self.assertEqual(b.byte("phase"), PH_ANY)
+        self.assertIn("Minesweeper Help", b.text())
+        b.key("x")
+        self.assertEqual(b.byte("phase"), PH_PLAY)
+
+    def test_quit_asks_and_n_goes_back(self):
+        b = new_board()
+        b.key("Q")
+        self.assertEqual(b.byte("phase"), PH_QUIT)
+        self.assertIn("Are you sure", b.text())
+        b.key("N")
+        self.assertEqual(b.byte("phase"), PH_PLAY)
+
+    def test_quit_y_leaves_the_pfile(self):
+        b = new_board()
+        b.key("Q")
+        a = b.key("Y")
+        self.assertEqual(a, LEAVE)
+        self.assertEqual(b.byte("phase"), PH_DONE)
+
+    def test_play_again_n_shows_the_board_and_leaves(self):
+        # N at "Play again?" is the way out of the PFile (exit_game): the leaderboard is shown, then it leaves
+        b = new_board()
+        b.layout(mines=[(3, 3)])
+        b.place_cursor(3, 3)
+        b.key(" ")
+        a = b.key("N")
+        self.assertEqual(a, LEAVE)
+        self.assertEqual(b.byte("phase"), PH_DONE)
+        self.assertIn("Leaderboard", b.text())
+
+    def test_play_again_y_starts_a_new_board(self):
+        b = new_board()
+        b.layout(mines=[(3, 3)])
+        b.place_cursor(3, 3)
+        b.key(" ")
+        b.key("Y")
+        self.assertEqual(b.byte("phase"), PH_PLAY)
+        self.assertEqual(b.word("moves"), 0)
+        self.assertEqual(b.mine_count(), b.byte("mines"))
+
+
+class Leaderboard(unittest.TestCase):
+    def _win_once(self, b):
+        mines = [(x, 14) for x in range(10)]
+        b.layout(mines=mines)
+        b.setb("mines", 10)
+        revealed = [(x, y) for y in range(H) for x in range(W) if (x, y) not in mines]
+        for x, y in revealed[:-1]:
+            b.put("M_REV", x, y)
+        b.place_cursor(*revealed[-1])
+        b.key(" ")
+
+    def test_empty_board_says_nobody_has_won(self):
+        b = new_board()
+        b.key("L")
+        self.assertIn("Nobody has cleared", b.text())
+        b.key("x")
+        self.assertEqual(b.byte("phase"), PH_PLAY)
+
+    def test_a_win_is_saved_and_shown(self):
+        b = new_board()
+        self._win_once(b)
+        rec0 = b.store_rec(0)
+        self.assertIsNotNone(rec0)
+        self.assertEqual(rec0[0], 1)
+        self.assertEqual(rec0[1], 10, "the mine level of the win")
+        self.assertEqual(rec0[4:10], b"tester")
+        self.assertEqual(b.store_rec(1)[1], 1, "one win in record 1")
+        b.key("L")
+        self.assertIn("Last winner", b.text())
+        self.assertIn("tester", b.text())
+        self.assertIn("Wins: ", b.text())
+
+    def test_the_wins_count_goes_up_each_win(self):
+        b = new_board()
+        self._win_once(b)
+        b.key("Y")
+        self._win_once(b)
+        self.assertEqual(b.store_rec(1)[1], 2)
+
+
+class Known(unittest.TestCase):
+    @unittest.expectedFailure
+    def test_flags_do_not_count_as_cleared_squares(self):
+        # KNOWN ISSUE: the win check counts flagged squares as done (popcnt reads the revealed and the
+        # flagged maps together). Here every square but one mine is flagged and nothing is revealed,
+        # so no safe square is cleared, but the game is declared won. Passing this test means it is fixed.
+        b = new_board()
+        mine = (W - 1, H - 1)
+        b.layout(mines=[mine], flags=[(x, y) for y in range(H) for x in range(W) if (x, y) != mine])
+        b.setb("mines", 1)
+        b.place_cursor(0, 0)
+        b.arrow(RIGHT)
+        self.assertNotEqual(b.byte("phase"), PH_AGAIN)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
