@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""release.py - build the PFiles of this repo and pack them into one zip per version.
+"""release.py - build the PFiles of this repo and pack them into one zip per game and version.
 
   python3 scripts/release.py v1.0.0          (or any version text, e.g. ci-42)
 
@@ -9,12 +9,17 @@ $U64BBS_SDK, or else in the sibling folder Ultimate64BBS/sdk. Output, in release
   MINES-<version>.zip     one folder, MINES/, to copy into LOCAL/MODULES/PFILES/ on the board:
                             MINES/MINES.PF        the PFile (checked by pfbuild.py)
                             MINES/PFILE.INF       title, ABI, size and CRC-32
-                            MINES/README.md      what the game is, how to play, the design
+                            MINES/README.md       what the game is, how to play, the design
                             LICENSE
+  SKETCH-<version>.zip    the same for CNet-A-Sketch (SKETCH/, with ART/FRAME.ANS)
+  WOF-<version>.zip       Wheel of Fortune (WOF/): the main part WOF.PF, the parts WOF1.PF .. WOF7.PF, the screens,
+                          the player's notes and WOF.CFG. The puzzle shards are not in the zip: they come from the
+                          original's PuzData (puzconv.py) and are not in the repo.
   SHA256SUMS.txt          the checksum of each zip
 
 The zip has fixed timestamps: the same sources give the same zip.
 """
+import glob
 import hashlib
 import os
 import shutil
@@ -26,11 +31,31 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "release")
 BUILD = os.path.join(ROOT, "build")
 STAMP = (2026, 1, 1, 0, 0, 0)
+WOF_DIR = os.path.join(ROOT, "Games", "WheelOfFortune")
 
-# the PFiles of this repo: folder name on the board, source, title, the files to ship beside the .PF
+
+def wof_extra():
+    """the Wheel of Fortune files beside the parts, as (file in the repo, name in the zip), flattened into WOF/"""
+    files = [os.path.join(WOF_DIR, "WOF.CFG"), os.path.join(WOF_DIR, "DOCS.TXT"), os.path.join(WOF_DIR, "BONUS.TXT"),
+             os.path.join(WOF_DIR, "out", "GAME.P40"), os.path.join(WOF_DIR, "out", "GAME.P80"),
+             os.path.join(WOF_DIR, "out", "TEASER.P40"), os.path.join(WOF_DIR, "out", "TEASER.P80")]
+    files += sorted(glob.glob(os.path.join(WOF_DIR, "art", "*.ANS")))
+    return [(os.path.relpath(f, ROOT).replace(os.sep, "/"), "WOF/" + os.path.basename(f)) for f in files]
+
+
+# the PFiles of this repo: folder name on the board, source, title, the files to ship beside the .PF.
+# A game with "parts" is one PFile made of several .PF files (each built on its own, packed beside the main one).
 PFILES = [
     {"name": "MINES", "source": os.path.join("Games", "Minesweeper", "minesweeper.asm"), "title": "Minesweeper",
      "docs": [os.path.join("Games", "Minesweeper", "README.md")]},
+    {"name": "SKETCH", "source": os.path.join("Games", "EtchASketch", "SKETCH.ASM"), "title": "CNet-A-Sketch",
+     "docs": [os.path.join("Games", "EtchASketch", "README.md")],
+     "extra": [(os.path.join("Games", "EtchASketch", "art", "FRAME.ANS"), "SKETCH/ART/FRAME.ANS")]},
+    {"name": "WOF", "source": os.path.join("Games", "WheelOfFortune", "WOF.ASM"), "title": "Wheel of Fortune",
+     "docs": [os.path.join("Games", "WheelOfFortune", "README.md")],
+     "parts": [{"name": "WOF%d" % n, "source": os.path.join("Games", "WheelOfFortune", "WOF%d.ASM" % n)}
+               for n in range(1, 8)],
+     "extra": wof_extra()},
 ]
 
 
@@ -41,24 +66,29 @@ def sdk_dir():
     return sdk
 
 
-def build_one(pf, sdk, version):
+def build_one(name, source, title, sdk, version):
+    """builds one .PF into build/<version>/<name>/ and returns that folder"""
     out = os.path.join(BUILD, version)
     os.makedirs(out, exist_ok=True)
-    cmd = [sys.executable, os.path.join(sdk, "pfbuild.py"), os.path.join(ROOT, pf["source"]), pf["name"],
-           "--out", out, "--title", pf["title"], "--version", version]
+    cmd = [sys.executable, os.path.join(sdk, "pfbuild.py"), os.path.join(ROOT, source), name,
+           "--out", out, "--title", title, "--version", version]
     r = subprocess.run(cmd, capture_output=True, text=True)
     sys.stdout.write(r.stdout)
     if r.returncode:
         sys.stderr.write(r.stderr)
-        raise SystemExit("pfbuild failed for %s" % pf["name"])
-    return os.path.join(out, pf["name"])
+        raise SystemExit("pfbuild failed for %s" % name)
+    return os.path.join(out, name)
 
 
-def pack(pf, folder, version):
+def pack(pf, folder, part_folders, version):
     zpath = os.path.join(OUT, "%s-%s.zip" % (pf["name"], version))
     files = [(os.path.join(folder, f), "%s/%s" % (pf["name"], f))
              for f in sorted(os.listdir(folder))]
+    for part in part_folders:
+        files.append((os.path.join(part, os.path.basename(part) + ".PF"),
+                      "%s/%s.PF" % (pf["name"], os.path.basename(part))))
     files += [(os.path.join(ROOT, d), "%s/%s" % (pf["name"], os.path.basename(d))) for d in pf["docs"]]
+    files += [(os.path.join(ROOT, src), arc) for src, arc in pf.get("extra", [])]
     files += [(os.path.join(ROOT, "LICENSE"), "LICENSE")]
     with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as z:
         for src, arc in files:
@@ -81,8 +111,9 @@ def main():
     os.makedirs(OUT)
     sums = []
     for pf in PFILES:
-        folder = build_one(pf, sdk, version)
-        zpath = pack(pf, folder, version)
+        folder = build_one(pf["name"], pf["source"], pf["title"], sdk, version)
+        parts = [build_one(p["name"], p["source"], pf["title"], sdk, version) for p in pf.get("parts", [])]
+        zpath = pack(pf, folder, parts, version)
         with open(zpath, "rb") as f:
             sums.append("%s  %s" % (hashlib.sha256(f.read()).hexdigest(), os.path.basename(zpath)))
         print("wrote", zpath)

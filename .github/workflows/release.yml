@@ -26,12 +26,15 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y 64tass
-          python3 -m pip install py65
+          python3 -m pip install py65 pillow
 
       - name: Test
         env:
           U64BBS_SDK: ${{ github.workspace }}/sdk-src/sdk
-        run: python3 Games/Minesweeper/tests/minesim.py -v
+        run: |
+          python3 Games/Minesweeper/tests/minesim.py -v
+          python3 Games/EtchASketch/tests/sketchsim.py -v
+          cd Games/WheelOfFortune && python3 -m unittest discover -s tests -v
 
       - name: Build and pack
         env:

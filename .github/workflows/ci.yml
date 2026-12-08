@@ -26,20 +26,44 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y 64tass
-          python3 -m pip install py65
+          python3 -m pip install py65 pillow
 
       - name: Test Minesweeper on the 6502 simulator
         env:
           U64BBS_SDK: ${{ github.workspace }}/sdk-src/sdk
         run: python3 Games/Minesweeper/tests/minesim.py -v
 
+      - name: Test EtchASketch on the 6502 simulator
+        env:
+          U64BBS_SDK: ${{ github.workspace }}/sdk-src/sdk
+        run: python3 Games/EtchASketch/tests/sketchsim.py -v
+
+      - name: Test Wheel of Fortune tools and build
+        env:
+          U64BBS_SDK: ${{ github.workspace }}/sdk-src/sdk
+        working-directory: Games/WheelOfFortune
+        run: python3 -m unittest discover -s tests -v
+
       - name: Build and pack the release (CI version)
         env:
           U64BBS_SDK: ${{ github.workspace }}/sdk-src/sdk
         run: python3 scripts/release.py "ci-${{ github.run_number }}"
 
-      - name: Keep the package
+      # One artifact per game: each zip is kept on its own.
+      - name: Keep the Minesweeper package
         uses: actions/upload-artifact@v4
         with:
-          name: pfiles-ci-${{ github.run_number }}
-          path: release/
+          name: MINES-ci-${{ github.run_number }}
+          path: release/MINES-*.zip
+
+      - name: Keep the EtchASketch package
+        uses: actions/upload-artifact@v4
+        with:
+          name: SKETCH-ci-${{ github.run_number }}
+          path: release/SKETCH-*.zip
+
+      - name: Keep the Wheel of Fortune package
+        uses: actions/upload-artifact@v4
+        with:
+          name: WOF-ci-${{ github.run_number }}
+          path: release/WOF-*.zip
