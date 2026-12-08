@@ -72,7 +72,7 @@ python3 -m unittest discover -s tests -v
 ```
 
 The tests write only into temporary folders. They do not test the 6502 game itself: there is no simulator for it yet
-(the Minesweeper and EtchASketch PFiles have one, `tests/minesim.py` and `tests/sketchsim.py`, built on py65).
+(the Minesweeper and EtchASketch PFiles have one, `Games/Minesweeper/tests/minesim.py` and `Games/EtchASketch/tests/sketchsim.py`, built on py65).
 
 ## Material from the original
 

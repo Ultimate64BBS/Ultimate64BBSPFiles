@@ -8,7 +8,9 @@ README, tests and release. They are built with the PFile SDK that lives in the b
 
 | PFile | Folder | What it is |
 | --- | --- | --- |
-| Minesweeper | [MINES/](MINES/README.md) | a 6502 port of the C-Net Minesweeper door, ANSI terminals only; tests, CI and releases |
+| Minesweeper | [Games/Minesweeper/](Games/Minesweeper/README.md) | a 6502 port of the C-Net Minesweeper door, ANSI terminals only; tests, CI and releases |
+| EtchASketch | [Games/EtchASketch/](Games/EtchASketch/README.md) | CNet-A-Sketch, a port of Dotoran's Etch-A-Sketch for ANSI terminals; simulator tests |
+| Wheel of Fortune | [Games/WheelOfFortune/](Games/WheelOfFortune/README.md) | a port of Dotoran's Wheel of Fortune v6.80, in progress; the tools and the build are tested, the game logic is not yet |
 
 ## PFiles and the SDK
 
@@ -22,7 +24,7 @@ programs themselves are PFiles.
 | The PFile SDK | Ultimate64BBS, `sdk/` | the build and check tools (`pfbuild.py`, `pfcheck.py`) and `u64bbs.inc`. The contract is [docs/pfile-sdk.md](https://github.com/Ultimate64BBS/Ultimate64BBS/blob/main/docs/pfile-sdk.md) |
 | Sample PFiles | Ultimate64BBS, `examples/` | small commented PFiles that teach the SDK: `hello.asm`, and `pfadm.asm` (the area editor, which the board ships as `PFADM`) |
 | Shipped PFiles | Ultimate64BBS, `system/modules/pfiles/` | PFiles that come with the board |
-| Other PFiles | this repository | PFiles by their authors, one folder each: `MINES/` here |
+| Other PFiles | this repository | PFiles by their authors, one folder each under `Games/` |
 
 The **ABI** is the version of the SDK's service table that a PFile was written for. `PFILE.INF` in every package
 states it. The board refuses a PFile whose ABI is newer than its own, and ABI 1 runs on every later board.
@@ -36,7 +38,7 @@ SDK. Point `U64BBS_SDK` at its `sdk/` folder; without it the scripts look for `.
 checkout.
 
 ```powershell
-python3 MINES/tests/minesim.py -v                   # run the PFile's tests
+python3 Games/Minesweeper/tests/minesim.py -v        # run the PFile's tests (Minesweeper)
 python3 scripts/release.py 1.0.0                    # build every PFile and pack release/<NAME>-1.0.0.zip
 ```
 
@@ -57,8 +59,8 @@ python3 scripts/release.py 1.0.0                    # build every PFile and pack
 2. Put the source in it, starting from a sample in the board's `examples/` folder, and keep `.include "u64bbs.inc"`
    working through `pfbuild.py`.
 3. Write a `README.md` in the folder with: what it is, how to play, how to install (the `ITEM` line for an area's
-   `.MEN` file), the design decisions, and the known issues. Follow [MINES/README.md](MINES/README.md).
-4. Add tests. For the 6502 code, see `MINES/tests/minesim.py` for a simulator harness that needs only py65 and 64tass.
+   `.MEN` file), the design decisions, and the known issues. Follow [Games/Minesweeper/README.md](Games/Minesweeper/README.md).
+4. Add tests. For the 6502 code, see `Games/Minesweeper/tests/minesim.py` for a simulator harness that needs only py65 and 64tass.
 5. Add the PFile to the `PFILES` table in `scripts/release.py` and to the table at the top of this README.
 6. Check the release on a board before tagging it. Test on every terminal type the PFile claims to support
    (ASCII, ANSI, PETSCII at 40 and 80 columns). The SDK document lists the checks.

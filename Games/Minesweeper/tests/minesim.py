@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """minesim.py - tests for the Minesweeper PFile, run on the py65 6502 simulator.
 
-  python3 MINES/tests/minesim.py -v
+  python3 Games/Minesweeper/tests/minesim.py -v
 
 Needs 64tass on the PATH and py65 (pip install py65). The sdk/u64bbs.inc of the board repo is found through
 $U64BBS_SDK, or else in the sibling folder Ultimate64BBS/sdk. The PFile is assembled the way sdk/pfbuild.py does
@@ -23,9 +23,24 @@ from py65.memory import ObservableMemory
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MINES = os.path.dirname(HERE)
-REPO = os.path.dirname(MINES)
 SRC = os.path.join(MINES, "minesweeper.asm")
-SDK = os.environ.get("U64BBS_SDK") or os.path.join(REPO, "..", "Ultimate64BBS", "sdk")
+
+
+def find_sdk():
+    """$U64BBS_SDK, or the Ultimate64BBS/sdk of a checkout next to this repo (searched upwards from here)."""
+    env = os.environ.get("U64BBS_SDK")
+    if env:
+        return env
+    d = HERE
+    for _ in range(8):
+        cand = os.path.join(d, "Ultimate64BBS", "sdk")
+        if os.path.isfile(os.path.join(cand, "u64bbs.inc")):
+            return cand
+        d = os.path.dirname(d)
+    return os.path.join(HERE, "..", "..", "..", "..", "Ultimate64BBS", "sdk")
+
+
+SDK = find_sdk()
 
 W, H = 38, 15
 PH_PLAY, PH_ANY, PH_QUIT, PH_AGAIN, PH_DONE = 1, 2, 3, 4, 5

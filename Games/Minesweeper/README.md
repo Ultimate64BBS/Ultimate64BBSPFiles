@@ -1,7 +1,7 @@
 # Minesweeper (MINES)
 
 A Minesweeper PFile for the Ultimate64 BBS. It is a 6502 port of the C-Net door of the same name, written
-against the [PFile SDK](https://github.com/Ultimate64BBS/Ultimate64BBS/blob/main/sdk/README.md) and built with `pfbuild.py`. This PFile is one of the [PFiles of this repository](../README.md). The source is
+against the [PFile SDK](https://github.com/Ultimate64BBS/Ultimate64BBS/blob/main/sdk/README.md) and built with `pfbuild.py`. This PFile is one of the [PFiles of this repository](../../README.md). The source is
 `minesweeper.asm`. This README covers how the game plays and why it is built the way it is.
 
 Status: **v0.2 (beta)**, as shown on the title line.
@@ -171,7 +171,7 @@ check that the flags are on mines. See [Known issues](#known-issues).
 
 ## Known issues
 
-These come from reading the code. They have not been tested in the emulator or on a board.
+These were found by reading the code. The simulator test for the first one is marked as an expected failure. Nothing here has been run on a real board.
 
 - **Flags count toward the win.** The win check counts revealed squares plus flagged squares
   (`popcnt` reads the revealed and flagged maps together). A flag does not have to be on a mine. A player
@@ -189,13 +189,13 @@ says "Enlightener!", as the source does.
 
 ## Tests and releases
 
-- `python3 MINES/tests/minesim.py -v` runs the tests on a 6502 simulator (py65). It assembles the PFile with
+- `python3 Games/Minesweeper/tests/minesim.py -v` (from the root of the PFiles repository) runs the tests on a 6502 simulator (py65). It assembles the PFile with
   64tass, loads it at `$E000` and answers the service table in Python. The tests cover the start, the
   geometry and cursor wrap, reveals and flood fill, mines, flags, the menus, the leaderboard and the store.
   One test is marked as an expected failure: it is the flag problem in [Known issues](#known-issues). When
   that is fixed the test passes and the marker must be removed.
-- The `sdk/` folder of the board repo is needed for the build (`U64BBS_SDK` points at it; the default is
-  `../Ultimate64BBS/sdk` next to this repo).
+- The `sdk/` folder of the board repo is needed for the build and the tests. `U64BBS_SDK` points at it. Without
+  it, the tests look for an `Ultimate64BBS/sdk` folder in each parent folder above this one.
 - CI (`.github/workflows/ci.yml`) runs the tests and packs a build on every push and pull request.
 - A release (`.github/workflows/release.yml`) starts on a version tag, for example `git tag v1.0.0`. The
   tests run first; then the zip `MINES-<version>.zip` and `SHA256SUMS.txt` are attached to a GitHub release.

@@ -29,8 +29,8 @@ STAMP = (2026, 1, 1, 0, 0, 0)
 
 # the PFiles of this repo: folder name on the board, source, title, the files to ship beside the .PF
 PFILES = [
-    {"name": "MINES", "source": os.path.join("MINES", "minesweeper.asm"), "title": "Minesweeper",
-     "docs": [os.path.join("MINES", "README.md")]},
+    {"name": "MINES", "source": os.path.join("Games", "Minesweeper", "minesweeper.asm"), "title": "Minesweeper",
+     "docs": [os.path.join("Games", "Minesweeper", "README.md")]},
 ]
 
 
