@@ -1,0 +1,3 @@
+# generated: rebuild with puzconv.py (puzzle shards P000.TXT..), build.sh (PFile parts)
+out/P0*.TXT
+build/

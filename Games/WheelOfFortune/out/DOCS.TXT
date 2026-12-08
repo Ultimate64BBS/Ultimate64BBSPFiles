@@ -1,0 +1,64 @@
+  c6This game was originally written by cfNick Brencklec6, for the ceSkyLine BBS     
+ceSoftwarec6. It was then converted and enhanced for the ceBBBBS Software c6by       
+cfMatt Englishc6. ceC-Net Amiga c6compatibility was added later by cfRobert Smith      
+c6(aka cfTreborc6). I enjoyed this game back in my caCommodore 128 c6days, but was     
+c6distressed at seeing how choppy the ceAmiga C-Net c6version was, so I decided    
+c6to completely rewrite the system code for this file. Some effort was made    
+c6to make this version look, feel, and play like previous versions.            
+                                                                             
+  c6This game plays just like the cbTV showc6! If you miss a guess, the next player
+c6gets a crack at it! Only thing is, cfYOU c6have to wait until the next person    
+c6plays before cfYOU c6can have another turn! If you solve the puzzle, then you'll 
+c6have the opportunity to create your cfOWN c6puzzle!                              
+                                                                             
+  c6You must have at least c2$ca300 c6to buy a vowel, and all vowels cost c2$ca250c6. The  
+letter cb"caYcb" ceMAY c6or ceMAY c9NOT c6be considered a vowel in this game. Check the cbMain 
+cbMenu c6to be sure.                                                             
+                                                                             
+  c6If you spin cbSURPRISEc6, you'll have a chance to win even caMORE c6money, but cfONLY
+c6if you win!!                                                                 
+                                                                             
+  c6This version uses the cfWheel Configuration c6taken from the ceBoard Game c6version
+c6of cbWheel Of Fortunec6, which is more true to life than other versions.         
+                                                                             
+  c6The c2$ca1,000 cdSpot c6will only be placed on the cfWheel c6once at least cf50cb% c6of the  
+c6puzzle is shown to you.  When used, it will replace one of the c2$ca200 cdSpotsc6.   
+                                                                             
+  c6There are presently three cfSURPRISE c6items that could come up: cbFree Spinc6,    
+caFree Vowelc6, or an amount of money cegreater c6than c2$ca1,000 c6to use when guessing   
+c6your next letter. Use these to your advantage if at all possible.            
+                                                                             
+  c6To be considered the calast playerc6, you must have actually cbSPUN c6the cfWheelc6,   
+c6or ceBought c6a cfVowelc6. This is helpful for those times you just wish to view a   
+c6scores list, or some other non-gameplay related activity, c9WITHOUT c6having to  
+c6give up your actual turn.                                                    
+                                                                             
+  c6If you can cbWIN c6the cecurrent c6game, you'll be asked if you wish to play in the
+caBonus Roundc6, where you attempt to cbsolve c6a puzzle c9against the clockc6!          
+                                                                             
+  c6Have ceFUNc6, and maybe you'll see cbYOUR c6name on the cfHALL OF FAME c6List!         
+                                                                             
+  c6Some of the cePuzzle cdClues c6may need some cbfurther c6explanationc9:                
+                                                                             
+    cbFAMILY c9- caCould be brothers, sisters, or parents and siblings.            
+                                                                             
+    cbSTAR & ROLE c9- ceAn actor or actress, and the role they were noted for      
+                  ceportraying. Hint: These puzzles always have cb"cdAScb" cein them!  
+                                                                             
+    cbPEOPLE c9- caGroups or large sums of persons with one thing in common.       
+                                                                             
+    cbBEFORE & AFTER c9- ceThree words that form two different things, for example:
+                     cfWhite House Boat ceforms cb"cfWhite Housecb" ceand cb"cfHouse Boatcb"ce.  
+                                                                             
+    cbCLUE c9- caSolve the puzzle, which is a clue to a single word. Guess the CLUE
+           for between c2$ca10,000 and c2$ca30,000.                                  
+                                                                             
+    cbPHRASE c9- ceSomething someone has said and has become quite well known.     
+                                                                             
+    cbTITLE  c9- caCould be from a book, movie, play, television show, etc.        
+                                                                             
+    cbPERSON c9- ceCould be a real, or imaginary humanoid being.                   
+                                                                             
+    cbPLACE  c9- caAnything that could be visited, or stepped within.              
+                                                                             
+    cbTHING  c9- ceNormally, this is a noun that is not a person or a place.       
