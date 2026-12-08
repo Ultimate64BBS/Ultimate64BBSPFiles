@@ -1,7 +1,7 @@
 # Minesweeper (MINES)
 
 A Minesweeper PFile for the Ultimate64 BBS. It is a 6502 port of the C-Net door of the same name, written
-against the [PFile SDK](../../Ultimate64BBS/sdk/README.md) and built with `pfbuild.py`. The source is
+against the [PFile SDK](https://github.com/Ultimate64BBS/Ultimate64BBS/blob/main/sdk/README.md) and built with `pfbuild.py`. This PFile is one of the [PFiles of this repository](../README.md). The source is
 `minesweeper.asm`. This README covers how the game plays and why it is built the way it is.
 
 Status: **v0.2 (beta)**, as shown on the title line.

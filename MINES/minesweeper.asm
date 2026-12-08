@@ -1,5 +1,5 @@
-; minesweeper.asm - Minesweeper for the Ultimate64 BBS: a 6502 port of the C-Net door (D:\GitHub\Minesweeper).
-;   python3 <Ultimate64BBS>/sdk/pfbuild.py minesweeper.asm MINES --title Minesweeper     (see README.md)
+; minesweeper.asm - Minesweeper for the Ultimate64 BBS: a 6502 port of the C-Net door Minesweeper.
+;   python3 sdk/pfbuild.py MINES/minesweeper.asm MINES --title Minesweeper   (sdk/ of the Ultimate64BBS repo; see MINES/README.md)
 ; ANSI callers only. The screens are the door's own C-Net codes. The store keeps the last winner (record 0: level, moves,
 ; handle), the number of wins (record 1) and of mines hit (record 2).
         .enc "none"
