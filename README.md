@@ -4,6 +4,9 @@ This repository holds **PFiles** for the [Ultimate64 BBS](https://github.com/Ult
 programs that run on a board as games, file areas, polls and doors. Each PFile is one folder with its own
 README, tests and release. They are built with the PFile SDK that lives in the board repository.
 
+PFiles are grouped in category folders: `Games/` for games and `Media/` for things that show pictures or play media
+(a new category is a new top-level folder; see [Adding a PFile](#adding-a-pfile)).
+
 ## What is here
 
 | PFile | Folder | What it is |
@@ -11,6 +14,7 @@ README, tests and release. They are built with the PFile SDK that lives in the b
 | Minesweeper | [Games/Minesweeper/](Games/Minesweeper/README.md) | a 6502 port of the C-Net Minesweeper door, ANSI terminals only; tests, CI and releases |
 | EtchASketch | [Games/EtchASketch/](Games/EtchASketch/README.md) | CNet-A-Sketch, a port of Dotoran's Etch-A-Sketch for ANSI terminals; simulator tests |
 | Wheel of Fortune | [Games/WheelOfFortune/](Games/WheelOfFortune/README.md) | a port of Dotoran's Wheel of Fortune v6.80, in progress; the tools and the build are tested, the game logic is not yet |
+| RandomImages | [Media/RandomImages/](Media/RandomImages/README.md) | RANDIMG: shows a random ANSI or PETSCII picture, never the same one twice until all were seen; 139 ANSI pictures; picture and list tests |
 
 ## PFiles and the SDK
 
@@ -24,7 +28,7 @@ programs themselves are PFiles.
 | The PFile SDK | Ultimate64BBS, `sdk/` | the build and check tools (`pfbuild.py`, `pfcheck.py`) and `u64bbs.inc`. The contract is [docs/pfile-sdk.md](https://github.com/Ultimate64BBS/Ultimate64BBS/blob/main/docs/pfile-sdk.md) |
 | Sample PFiles | Ultimate64BBS, `examples/` | small commented PFiles that teach the SDK: `hello.asm`, and `pfadm.asm` (the area editor, which the board ships as `PFADM`) |
 | Shipped PFiles | Ultimate64BBS, `system/modules/pfiles/` | PFiles that come with the board |
-| Other PFiles | this repository | PFiles by their authors, one folder each under `Games/` |
+| Other PFiles | this repository | PFiles by their authors, one folder each under a category (`Games/`, `Media/`) |
 
 The **ABI** is the version of the SDK's service table that a PFile was written for. `PFILE.INF` in every package
 states it. The board refuses a PFile whose ABI is newer than its own, and ABI 1 runs on every later board.
@@ -55,7 +59,8 @@ python3 scripts/release.py 1.0.0                    # build every PFile and pack
 
 ## Adding a PFile
 
-1. Make a folder named after the PFile (letters and digits, up to 8 characters), for example `MYGAME/`.
+1. Pick the category folder (`Games/`, `Media/`, or a new one when neither fits) and make a folder in it named after
+   the PFile (letters and digits, up to 8 characters), for example `Games/MYGAME/`.
 2. Put the source in it, starting from a sample in the board's `examples/` folder, and keep `.include "u64bbs.inc"`
    working through `pfbuild.py`.
 3. Write a `README.md` in the folder with: what it is, how to play, how to install (the `ITEM` line for an area's

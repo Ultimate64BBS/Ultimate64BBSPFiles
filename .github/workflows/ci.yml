@@ -44,6 +44,9 @@ jobs:
         working-directory: Games/WheelOfFortune
         run: python3 -m unittest discover -s tests -v
 
+      - name: Test RandomImages pictures and lists
+        run: python3 -m unittest discover -s Media/RandomImages/tests -v
+
       - name: Build and pack the release (CI version)
         env:
           U64BBS_SDK: ${{ github.workspace }}/sdk-src/sdk
@@ -67,3 +70,9 @@ jobs:
         with:
           name: WOF-ci-${{ github.run_number }}
           path: release/WOF-*.zip
+
+      - name: Keep the RandomImages package
+        uses: actions/upload-artifact@v4
+        with:
+          name: RANDIMG-ci-${{ github.run_number }}
+          path: release/RANDIMG-*.zip

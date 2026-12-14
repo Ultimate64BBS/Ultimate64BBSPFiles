@@ -15,6 +15,8 @@ $U64BBS_SDK, or else in the sibling folder Ultimate64BBS/sdk. Output, in release
   WOF-<version>.zip       Wheel of Fortune (WOF/): the main part WOF.PF, the parts WOF1.PF .. WOF7.PF, the screens,
                           the player's notes and WOF.CFG. The puzzle shards are not in the zip: they come from the
                           original's PuzData (puzconv.py) and are not in the repo.
+  RANDIMG-<version>.zip   RandomImages (RANDIMG/): RANDIMG.PF, the lists PICS.LST and PETS.LST, the pictures in IMAGES/
+                          (ANSI) and PETSCII/ (.P40 and .P80); a picture that does not fit fails the release
   SHA256SUMS.txt          the checksum of each zip
 
 The zip has fixed timestamps: the same sources give the same zip.
@@ -43,8 +45,33 @@ def wof_extra():
     return [(os.path.relpath(f, ROOT).replace(os.sep, "/"), "WOF/" + os.path.basename(f)) for f in files]
 
 
+def randimg_extra():
+    """RandomImages' pictures and lists, made by its mkindex.py into build/randimg-stage and returned as (file, name in the zip).
+    A picture that is left out (too big, name too long) fails the release (--strict)."""
+    ri = os.path.join(ROOT, "Media", "RandomImages")
+    stage = os.path.join(BUILD, "randimg-stage")
+    if os.path.isdir(stage):
+        shutil.rmtree(stage)
+
+    def index(folder, out, *opts):
+        cmd = [sys.executable, os.path.join(ri, "tools", "mkindex.py"), os.path.join(ri, "pictures", folder),
+               os.path.join(stage, out), "--strict"] + list(opts)
+        if subprocess.run(cmd).returncode:
+            raise SystemExit("mkindex failed for RandomImages (%s)" % folder)
+
+    index("ansi", "IMAGES")                                       # IMAGES/*.ANS and IMAGES/PICS.LST
+    index("petscii", "PETSCII", "--ext", "P40", "--list", "PETS.LST")
+    index("petscii", "PETSCII", "--ext", "P80", "--list", "P80.LST")
+    os.remove(os.path.join(stage, "PETSCII", "P80.LST"))          # one list: the board picks .P80 or .P40 by the width
+    shutil.move(os.path.join(stage, "IMAGES", "PICS.LST"), os.path.join(stage, "PICS.LST"))
+    shutil.move(os.path.join(stage, "PETSCII", "PETS.LST"), os.path.join(stage, "PETS.LST"))
+    files = sorted(os.path.join(d, f) for d, _, fs in os.walk(stage) for f in fs)
+    return [(os.path.relpath(f, ROOT), "RANDIMG/" + os.path.relpath(f, stage).replace(os.sep, "/")) for f in files]
+
+
 # the PFiles of this repo: folder name on the board, source, title, the files to ship beside the .PF.
 # A game with "parts" is one PFile made of several .PF files (each built on its own, packed beside the main one).
+# "extra" is a list of (file in the repo, name in the zip), or a function that makes that list when the PFile is packed.
 PFILES = [
     {"name": "MINES", "source": os.path.join("Games", "Minesweeper", "minesweeper.asm"), "title": "Minesweeper",
      "docs": [os.path.join("Games", "Minesweeper", "README.md")]},
@@ -56,6 +83,9 @@ PFILES = [
      "parts": [{"name": "WOF%d" % n, "source": os.path.join("Games", "WheelOfFortune", "WOF%d.ASM" % n)}
                for n in range(1, 8)],
      "extra": wof_extra()},
+    {"name": "RANDIMG", "source": os.path.join("Media", "RandomImages", "RANDIMG.ASM"), "title": "Random picture",
+     "docs": [os.path.join("Media", "RandomImages", "README.md")],
+     "extra": randimg_extra},
 ]
 
 
@@ -88,7 +118,10 @@ def pack(pf, folder, part_folders, version):
         files.append((os.path.join(part, os.path.basename(part) + ".PF"),
                       "%s/%s.PF" % (pf["name"], os.path.basename(part))))
     files += [(os.path.join(ROOT, d), "%s/%s" % (pf["name"], os.path.basename(d))) for d in pf["docs"]]
-    files += [(os.path.join(ROOT, src), arc) for src, arc in pf.get("extra", [])]
+    extra = pf.get("extra", [])
+    if callable(extra):
+        extra = extra()
+    files += [(os.path.join(ROOT, src), arc) for src, arc in extra]
     files += [(os.path.join(ROOT, "LICENSE"), "LICENSE")]
     with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as z:
         for src, arc in files:

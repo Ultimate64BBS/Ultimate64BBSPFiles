@@ -34,6 +34,7 @@ jobs:
         run: |
           python3 Games/Minesweeper/tests/minesim.py -v
           python3 Games/EtchASketch/tests/sketchsim.py -v
+          python3 -m unittest discover -s Media/RandomImages/tests -v
           cd Games/WheelOfFortune && python3 -m unittest discover -s tests -v
 
       - name: Build and pack
