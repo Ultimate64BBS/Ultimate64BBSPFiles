@@ -134,27 +134,28 @@ petbegin:
         ldy ps_cols
         cpy #60
         bcc _two
-        ldx #0                  ; 80 columns: part 3 (the wide maze), or part 2 (the small one in the middle)
-        lda #3
-        sta pb_p
+        lda #3                  ; 80 columns: part 3 (the wide maze), or part 2 (the small one in the middle)
+        pha                     ; (the part number is kept on the stack: the board puts this image back from its
+        ldx #0                  ; own copy after the call, so nothing written in the code would survive)
         jsr api_part
         bcc _got
-        ldy ps_cols
-_two    ldx #0
-        lda #2
-        sta pb_p
-        jsr api_part
-        bcs _np
-_got    pha
-        lda pb_p                ; ps_pet: the part that has the game (the table does not need it)
-        sta ps_pet
         pla
+        ldy ps_cols
+_two    lda #2
+        pha
+        ldx #0
+        jsr api_part
+        bcc _got
+        pla
+        lda #PF_LEAVE
         clc
         rts
-_np     lda #PF_LEAVE
+_got    tax
+        pla
+        sta ps_pet              ; the part that has the game (the table does not need it)
+        txa
         clc
         rts
-pb_p    .byte 0
 
 game_enter:
         ldx #0

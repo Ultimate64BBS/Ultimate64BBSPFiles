@@ -162,7 +162,8 @@ class PetBoard(Board):
             return
         fn, yb = self.mpu.x, self.mpu.y
         pc = self.mpu.pc
-        saved = [self.mem[0xE000 + i] for i in range(0x1000)]
+        # the board puts the caller's image back from its own copy of the file: what the caller changed in its code is lost
+        saved = [pacsim.PF[i] if i < len(pacsim.PF) else 0 for i in range(0x1000)]
         for i in range(0x1000):
             self.mem[0xE000 + i] = PF2[i] if i < len(PF2) else 0
         self.pet_parts += 1
