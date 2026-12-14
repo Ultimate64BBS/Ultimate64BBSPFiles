@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """p40to80.py - make 80 column PETSCII pictures from the 40 column ones by centering them.
 
-  python3 tools/p40to80.py [<pictures/petscii folder>] [--margin 20] [--force]
+  python3 tools/p40to80.py [<art/petscii folder>] [--margin 20] [--force]
 
 Every NAME.P40 gets a NAME.P80 next to it (an existing .P80 is left alone unless --force). The picture is played on a
 model of a 40x25 PETSCII screen (colours, reverse, cursor keys, clear, home, insert/delete, the wrap at column 40), then
@@ -145,7 +145,7 @@ def convert(data, margin):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("folder", nargs="?", default=os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "pictures", "petscii"))
+    ap.add_argument("folder", nargs="?", default=os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "art", "petscii"))
     ap.add_argument("--margin", type=int, default=20)
     ap.add_argument("--force", action="store_true")
     a = ap.parse_args()

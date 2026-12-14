@@ -10,9 +10,11 @@ logon, not a game: it keeps no score and no records, only the list of pictures a
 | Path | What it is |
 | --- | --- |
 | `RANDIMG.ASM` | the PFile (ABI 1); built by `scripts/release.py` with the board's SDK |
-| `pictures/ansi/` | the `.ANS` pictures, the source of truth: names up to 12 characters, at most 9216 bytes each |
-| `pictures/petscii/` | the `.P40` PETSCII pictures (40 columns) and their centered `.P80` versions |
-| `tools/mkindex.py` | copies a folder of pictures to the install folder and writes the index (`PICS.LST`, `PETS.LST`) |
+| `art/ansi/` | the `.ans` pictures, the source of truth: names up to 12 characters, at most 9216 bytes each |
+| `art/ansi.lst` | the list of the ANSI pictures to ship, one name per line, in order; `+NAME` marks a picture that uses row 24 itself |
+| `art/petscii/` | the `.P40` PETSCII pictures (40 columns) and their centered `.P80` versions |
+| `art/petscii.lst` | the list of the PETSCII pictures to ship |
+| `tools/mkindex.py` | copies the pictures named in a list to the install folder and writes the index (`PICS.LST` from `ansi.lst`, `PETS.LST` from `petscii.lst`) |
 | `tools/p40to80.py` | `python3 Media/RandomImages/tools/p40to80.py` makes the `.P80` versions that are missing |
 | `tools/deploy.py` | uploads an unpacked release to the board over FTP |
 | `tests/test_pictures.py` | checks that every picture is accepted by the build and that the lists fit the PFile |
@@ -63,8 +65,9 @@ In `LOCAL/MODULES/LOGON/WELCOME.ASC`, the C-Net `sys.welcome` question works as 
 
 ## Add a picture
 
-Copy `NAME.ANS` into `pictures/ansi/` (capitals, up to 12 characters, a DOS Ctrl-Z at the end is dropped), run the
-tests, build, deploy. `PICS.LST` is made by the build; the PFile does not change. Each list (`PICS.LST`, `PETS.LST`)
+Copy `NAME.ans` into `art/ansi/` (up to 12 characters, a DOS Ctrl-Z at the end is dropped) and add `NAME` (or `+NAME`) to
+`art/ansi.lst`; for a PETSCII picture, `NAME.P40` and `NAME.P80` into `art/petscii/` and `NAME` to `art/petscii.lst`. Run the
+tests, build, deploy. A picture that is not in its list is not shipped, and the tests say so; the PFile does not change. Each list (`PICS.LST`, `PETS.LST`)
 holds 176 pictures at most.
 
 ## How it works

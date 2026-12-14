@@ -52,27 +52,36 @@ jobs:
           U64BBS_SDK: ${{ github.workspace }}/sdk-src/sdk
         run: python3 scripts/release.py "ci-${{ github.run_number }}"
 
-      # One artifact per game: each zip is kept on its own.
+      # upload-artifact zips what it is given, so a release zip would arrive as a zip inside a zip. Unpack each
+      # release zip first: the artifact is then one zip holding the game's folder (MINES/, ...) and LICENSE.
+      - name: Unpack the packages for the artifacts
+        run: |
+          for z in release/*-ci-*.zip; do
+            n=$(basename "$z"); n=${n%%-*}
+            unzip -q "$z" -d "unpacked/$n"
+          done
+
+      # One artifact per game.
       - name: Keep the Minesweeper package
         uses: actions/upload-artifact@v4
         with:
           name: MINES-ci-${{ github.run_number }}
-          path: release/MINES-*.zip
+          path: unpacked/MINES
 
       - name: Keep the EtchASketch package
         uses: actions/upload-artifact@v4
         with:
           name: SKETCH-ci-${{ github.run_number }}
-          path: release/SKETCH-*.zip
+          path: unpacked/SKETCH
 
       - name: Keep the Wheel of Fortune package
         uses: actions/upload-artifact@v4
         with:
           name: WOF-ci-${{ github.run_number }}
-          path: release/WOF-*.zip
+          path: unpacked/WOF
 
       - name: Keep the RandomImages package
         uses: actions/upload-artifact@v4
         with:
           name: RANDIMG-ci-${{ github.run_number }}
-          path: release/RANDIMG-*.zip
+          path: unpacked/RANDIMG

@@ -54,8 +54,9 @@ def randimg_extra():
         shutil.rmtree(stage)
 
     def index(folder, out, *opts):
-        cmd = [sys.executable, os.path.join(ri, "tools", "mkindex.py"), os.path.join(ri, "pictures", folder),
-               os.path.join(stage, out), "--strict"] + list(opts)
+        # the pictures are art/<folder>/, the list to ship is art/<folder>.lst
+        cmd = [sys.executable, os.path.join(ri, "tools", "mkindex.py"), os.path.join(ri, "art", folder),
+               os.path.join(stage, out), "--source-list", os.path.join(ri, "art", folder + ".lst"), "--strict"] + list(opts)
         if subprocess.run(cmd).returncode:
             raise SystemExit("mkindex failed for RandomImages (%s)" % folder)
 
