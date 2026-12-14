@@ -127,8 +127,7 @@ def pack(pf, folder, part_folders, version):
     with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as z:
         for src, arc in files:
             zi = zipfile.ZipInfo(arc, date_time=STAMP)
-            zi.compress_type = zipfile.ZIP_DEFLATED
-            with open(src, "rb") as f:
+            zi.compress_type = zipfile.ZIP_DEFLATED            with open(src, "rb") as f:
                 z.writestr(zi, f.read())
     return zpath
 

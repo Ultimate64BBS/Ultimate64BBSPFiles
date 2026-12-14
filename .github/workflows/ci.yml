@@ -56,10 +56,12 @@ jobs:
       # release zip first: the artifact is then one zip holding the game's folder (MINES/, ...) and LICENSE.
       - name: Unpack the packages for the artifacts
         run: |
+          mkdir -p unpacked
           for z in release/*-ci-*.zip; do
             n=$(basename "$z"); n=${n%%-*}
             unzip -q "$z" -d "unpacked/$n"
           done
+          ls unpacked
 
       # One artifact per game.
       - name: Keep the Minesweeper package
