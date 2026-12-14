@@ -258,7 +258,7 @@ class Board:
 
     def _term(self):
         self.mpu.a = self.term
-        self.mpu.x = self.cols
+        self.mpu.x = self.cols - 1
         self._setc(False)
 
     def _mode(self):
@@ -541,7 +541,7 @@ class Header(unittest.TestCase):
 
 class Start(unittest.TestCase):
     def test_non_ansi_caller_is_sent_away(self):
-        for term in (0, 2):
+        for term in (0,):
             b = Board()
             self.assertEqual(b.start(term=term), LEAVE)
             self.assertFalse(b.carry())

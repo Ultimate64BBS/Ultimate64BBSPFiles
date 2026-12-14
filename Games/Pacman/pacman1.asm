@@ -31,8 +31,18 @@ pf_input:
         rts
 
 pf_enter:
+        pha
+        lda ps_pet              ; PETSCII has its own table: records 16..25 (ANSI: 0..9)
+        asl
+        asl
+        asl
+        asl
+        sta pr_b
+        pla
         cmp #1
         beq show
+        cmp #3
+        beq show40
         jsr record
         clc
         lda #PF_STAY
@@ -75,6 +85,8 @@ _nc     lda #0
         sta pr_i
         sta ps_rk
 _lp     lda pr_i
+        clc
+        adc pr_b
         ldx #<OLD
         ldy #>OLD
         jsr api_store_get
@@ -88,6 +100,8 @@ _lp     lda pr_i
         bcc _nx
         beq _nx
 _ins    lda pr_i
+        clc
+        adc pr_b
         ldx #<NEW
         ldy #>NEW
         jsr api_store_put
@@ -103,6 +117,8 @@ _nx     inc pr_i
         bcc _lp
         rts                     ; (the last one fell off the table)
 _put    lda pr_i
+        clc
+        adc pr_b
         ldx #<NEW
         ldy #>NEW
         jsr api_store_put
@@ -156,6 +172,8 @@ _done   clc
 
 ; one place of the table: pl_i = 0..9
 line:   lda pl_i
+        clc
+        adc pr_b
         ldx #<REC
         ldy #>REC
         jsr api_store_get
@@ -244,6 +262,7 @@ goto:   sta pg_r
         jmp api_putc
 
 pr_i    .byte 0
+pr_b    .byte 0
 pl_c    .byte 0
 pl_i    .byte 0
 pl_n    .byte 0
@@ -259,3 +278,261 @@ s_none  .text "---", 0
 s_foot  .text 27, "[0;35m", 27, "[19;20HMaze art by Philippe Majerus (www.phm.lu)", 27, "[1;37m", 0
 s_play  .text 27, "[21;20HPress any key to play, Q to leave", 0
 s_any   .text 27, "[21;20HPress any key", 0
+
+; ---- function 3: a piece of the PETSCII screen (40 columns, 20 more to the right on 80) ----------------------------
+; The text of a line is built in OUTB and goes out in one api_print (a service call is a frame on the link: a burst of
+; them is lost). Y = the piece 0..3, as for function 1.
+OUTB      = PF_SCRATCH+128      ; 128 bytes
+
+show40: sty pl_c
+        lda #0
+        sta ob_n
+        sta OUTB
+        lda pl_c
+        bne _lines
+        lda #<p_head
+        ldy #>p_head
+        jsr aps
+        jsr flush
+_lines  lda pl_c
+        asl
+        clc
+        adc pl_c
+        sta pl_i
+        lda #3
+        sta pl_n
+_each   lda pl_i
+        cmp #10
+        bcs _foot
+        jsr line40
+        inc pl_i
+        dec pl_n
+        bne _each
+_foot   lda pl_c
+        cmp #3
+        bne _done
+        lda ps_ti
+        cmp #2
+        beq _end
+        lda #<p_play
+        ldy #>p_play
+        bne _pp
+_end    lda #<p_any
+        ldy #>p_any
+_pp     jsr aps
+        jsr flush
+_done   clc
+        lda #PF_STAY
+        rts
+
+; one place: pl_i = 0..9
+line40: lda pl_i
+        clc
+        adc pr_b
+        ldx #<REC
+        ldy #>REC
+        jsr api_store_get
+        php
+        lda #$13                ; home, down to the row, right to the column
+        jsr ap0
+        lda pl_i
+        clc
+        adc #6
+        tay
+        lda #$11
+_dn     jsr ap0
+        dey
+        bne _dn
+        lda ps_co
+        clc
+        adc #3
+        tay
+        lda #$1D
+_rt     jsr ap0
+        dey
+        bne _rt
+        lda pl_i                ; the new score is yellow, the others cyan
+        clc
+        adc #1
+        cmp ps_rk
+        bne _lo
+        lda #$9E
+        bne _cl
+_lo     lda #$9F
+_cl     jsr ap0
+        lda pl_i
+        clc
+        adc #1
+        sta pd_v
+        lda #0
+        sta pd_v+1
+        ldy #3
+        jsr dec                 ; the place, two wide
+        lda #' '
+        jsr ap0
+        plp
+        bcs _empty
+        ldy #0                  ; the handle, 16 wide
+_n      lda REC+4,y
+        bne _c
+        lda #' '
+_c      cmp #$61                ; the handle is as typed: lower case would show as graphics
+        bcc _u
+        cmp #$7B
+        bcs _u
+        sbc #$1F
+_u      jsr ap0
+        iny
+        cpy #16
+        bne _n
+        lda #' '
+        jsr ap0
+        lda REC+1
+        sta pd_v
+        lda REC+2
+        sta pd_v+1
+        ldy #0
+        jsr dec                 ; the score, five wide
+        lda #' '
+        jsr ap0
+        lda #'L'
+        jsr ap0
+        lda REC+3
+        sta pd_v
+        lda #0
+        sta pd_v+1
+        ldy #3
+        jsr dec                 ; the level, two wide
+        jmp flush
+_empty  lda #<p_none
+        ldy #>p_none
+        jsr aps
+        jmp flush
+
+; pd_v as decimal, right aligned, from the power Y of ten (0: five wide, 3: two wide)
+dec:    lda #0
+        sta pd_f
+_d      ldx #'0'
+_s      lda pd_v
+        sec
+        sbc pw_lo,y
+        pha
+        lda pd_v+1
+        sbc pw_hi,y
+        bcc _dn
+        sta pd_v+1
+        pla
+        sta pd_v
+        inx
+        bne _s
+_dn     pla
+        txa
+        cmp #'0'
+        bne _pr
+        cpy #4
+        beq _pr
+        ldx pd_f
+        bne _pr
+        lda #' '
+        bne _a
+_pr     ldx #1
+        stx pd_f
+_a      jsr ap0
+        iny
+        cpy #5
+        bne _d
+        rts
+
+pw_lo   .byte <10000, <1000, <100, <10, <1
+pw_hi   .byte >10000, >1000, >100, >10, >1
+
+; A = a byte for OUTB (X is used, Y is kept)
+ap0:    ldx ob_n
+        sta OUTB,x
+        inx
+        stx ob_n
+        pha
+        lda #0
+        sta OUTB,x
+        pla
+        rts
+
+; AY = a text for OUTB; a home inside it moves right by ps_co (the 80 column screen)
+aps:    sta ob_p
+        sty ob_p+1
+        lda ob_n
+        cmp #60
+        bcc _go
+        jsr flush
+_go     lda ob_p
+        sta $FB
+        lda ob_p+1
+        sta $FC
+        ldy #0
+_l      lda ($FB),y
+        beq _d
+        cmp #$13                ; a home starts a new piece: OUTB is only 128 bytes, so out with what is there
+        bne _p
+        ldx ob_n
+        cpx #60
+        bcc _p
+        sty ob_k
+        jsr flush
+        lda ob_p                ; (the service call used the zero page)
+        sta $FB
+        lda ob_p+1
+        sta $FC
+        ldy ob_k
+        lda #$13
+_p      sty ob_k
+        jsr ap0
+        cmp #$13
+        bne _nx
+        ldx ps_co
+        beq _nx
+        stx ob_c
+_h      lda #$1D
+        jsr ap0
+        dec ob_c
+        bne _h
+_nx     ldy ob_k
+        iny
+        bne _l
+_d      rts
+
+flush:  lda ob_n
+        beq _r
+        lda #0
+        sta ob_n
+        lda #<OUTB
+        ldy #>OUTB
+        jmp api_print
+_r      rts
+
+ob_n    .byte 0
+ob_k    .byte 0
+ob_c    .byte 0
+ob_p    .word 0
+pd_v    .word 0
+pd_f    .byte 0
+
+p_head  .byte $93, $8E, $9E
+        #pgoto 2, 17
+        .text "PAC-MAN"
+        .byte $05
+        #pgoto 4, 15
+        .text "HIGH SCORES"
+        .byte $1E
+        #pgoto 6, 7
+        .text "NAME"
+        #pgoto 6, 24
+        .text "SCORE"
+        #pgoto 6, 30
+        .text "LV", 0
+p_none  .text "---", 0
+p_play  .byte $05
+        #pgoto 21, 7
+        .text "ANY KEY TO PLAY, Q TO LEAVE", 0
+p_any   .byte $05
+        #pgoto 21, 14
+        .text "PRESS ANY KEY", 0

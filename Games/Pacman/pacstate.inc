@@ -53,3 +53,25 @@ ps_dy     = PF_STATE+144    ; the death animation: 0 none, else the frame (1..10
 ps_ti     = PF_STATE+145    ; 0 playing, 1 the start screen (the table), 2 the end screen
 ps_dc     = PF_STATE+146    ; chunks of the table drawn so far (4 = done: keys count)
 ps_rk     = PF_STATE+147    ; the new score's place in the table, 1..10 (0: none)
+ps_pet    = PF_STATE+148    ; 1: a PETSCII caller: every event goes to PACMAN2.PF
+ps_rc     = PF_STATE+149    ; PETSCII: how many cursor codes are left to send
+ps_pr     = PF_STATE+150    ; PETSCII: the row the cursor is on (0: not known)
+ps_pc     = PF_STATE+151    ; PETSCII: the column
+ps_oc     = PF_STATE+152    ; PETSCII: bytes waiting in the output buffer (PF_SCRATCH)
+ps_k2     = PF_STATE+153    ; PETSCII: an index kept across a call
+ps_sl     = PF_STATE+154    ; PETSCII: the next string of a sprite
+ps_sh     = PF_STATE+155
+ps_co     = PF_STATE+156    ; PETSCII: columns to the right of the 40 column picture (20 on an 80 column screen, else 0)
+ps_g2     = PF_STATE+157    ; PETSCII: the screen column of the last goto
+ps_cols   = PF_STATE+158    ; the caller's columns (40 or 80), for the start of the game
+
+; PETSCII: the codes that put the cursor on row, column (1-based) from the top left
+pgoto   .macro row, col
+        .byte $13
+        .rept \row-1
+        .byte $11
+        .next
+        .rept \col-1
+        .byte $1D
+        .next
+.endm

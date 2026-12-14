@@ -94,3 +94,22 @@ starts and cleared when it ends; a second caller is told the door is in use.
 
 ## Easter eggs (owner, 2026-12-13)
 Two keys are not listed on any screen or in the help: `!` leaves one dot on a dotless maze (`MAZED.ANS`) two cells from the start, to see a level end; `@` sets the lives back to three. Keep them out of the title screen and the manual.
+
+## Done since: death animation, chomping, leaderboard, PETSCII
+- Death animation (9 frames), two-character chomping Pac-Man with V shapes for up and down, top ten in PACMAN1.PF (kept in the PFile's store).
+- **PETSCII (40 columns), 2026-12-13.** The same source (`pacgame.asm`) builds twice: `pacman.asm` (PET = 0, ANSI, PACMAN.PF) and `pacman2.asm` (PET = 1, PACMAN2.PF).
+  PACMAN.PF on `api_term` 2 starts part 2 with `api_part` (function 0), sets `ps_pet` and forwards every key (function 1, byte in Y) and timer event (function 2).
+  One character to a cell (screen column 8 + x, row 4 + y), walls with the C64 line characters (`scripts/petmaze.py` makes `MAZE.P40`, `MAZED.P40`),
+  Pac-Man a ball that blinks to a ring, ghosts spades (red, light red, cyan, orange; blue or white when frightened; eyes a ring), the cursor moves relative
+  to where `goto` last left it (`ps_pr`, `ps_pc`; reset at the start of every event). No title or table in PETSCII yet: the game starts at once, the score is recorded.
+  Tests: `tests/petsim.py` (27 tests, a 40x25 screen model that flags wraps and scrolls, and checks every cell against the state after each tick).
+- Open: ghost glyph (spade, club or ring), the ball/ring blink, PETSCII leaderboard display, 80 column PETSCII.
+
+## PETSCII version (part 2, PACMAN2.PF) — done
+- Same game source (`pacgame.asm`, `PET = 1`), 18x10 maze with 2x2 character sprites, top and bottom bar, output batched into one api_print per event.
+- Own high score table (store records 16..25, separate from the ANSI 0..9), drawn by PACMAN1.PF function 3; shown before and after the game.
+- 80 columns (C128 mode): the 40 column picture is centred (`ps_co` = 20; `MAZE.P80`/`MAZED.P80`). `api_term` returns columns minus one.
+- Lesson: PF_SCRATCH is 256 bytes and the board's command tables follow at $B600; output buffers must never run past it (tests: petsim Wide).
+- Tests: `python3 tests/petsim.py` (45), `python3 tests/pacsim.py` (100).
+- Open: a wider maze for 80 columns; verify the triangle glyphs on the real board.
+

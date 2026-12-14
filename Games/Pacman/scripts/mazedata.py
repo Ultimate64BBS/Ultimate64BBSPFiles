@@ -4,6 +4,7 @@
   python3 mazedata.py Pac-Man.ans            # or set PACMAN_ANS
   -> Games/Pacman/build/maze.inc    64tass include: bitmaps and positions
      Games/Pacman/build/MAZE.ANS    the static maze (frame, walls, dots) for api_show, CP437, ESC colours
+     Games/Pacman/build/MAZE.P40    the PETSCII maze for 40 column callers (petmaze.py), one character to a cell
      Games/Pacman/build/maze.txt    the maze as text, to look at
 
 Cell grid: 26 columns x 19 rows (compact.py). One cell is two screen columns by one row. Screen: the frame's
@@ -15,6 +16,7 @@ import sys
 from ansgrid import read_ans
 from maze import cells, X0, Y0, XN, YN
 from compact import compact, textgrid, BLUE, DOT, PELLET, PINK
+from petmaze import pet_p40
 
 SCR_ROW, SCR_COL = 3, 14
 OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'build')
@@ -142,6 +144,9 @@ def main():
     open(os.path.join(OUT, 'MAZE.ANS'), 'wb').write(ans_bytes(g))
     # the same maze without dots and pellets: the debug key (!) of the game shows it to try the end of a level
     open(os.path.join(OUT, 'MAZED.ANS'), 'wb').write(ans_bytes(g).replace(b'\xfa', b' ').replace(b'\xfe', b' '))
+    # the PETSCII maze for 40 column callers (PACMAN2.PF), and its dotless twin
+    open(os.path.join(OUT, 'MAZE.P40'), 'wb').write(pet_p40(d['cc']))
+    open(os.path.join(OUT, 'MAZED.P40'), 'wb').write(pet_p40(d['cc'], dots=False))
     open(os.path.join(OUT, 'maze.txt'), 'w', encoding='utf-8').write(''.join(''.join(c[0] for c in r) + '\n' for r in g))
     print('cells %dx%d, dots %d (pellets %d), pac start (%d,%d), tunnel rows %s' % (
         XN, d['R'], sum(map(sum, d['dots'])), len(d['pellets']), d['pac'][0], d['pac'][1], d['tunnel']))
