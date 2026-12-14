@@ -15,8 +15,8 @@ $U64BBS_SDK, or else in the sibling folder Ultimate64BBS/sdk. Output, in release
   WOF-<version>.zip       Wheel of Fortune (WOF/): the main part WOF.PF, the parts WOF1.PF .. WOF7.PF, the screens,
                           the player's notes and WOF.CFG. The puzzle shards are not in the zip: they come from the
                           original's PuzData (puzconv.py) and are not in the repo.
-  RANDIMG-<version>.zip   RandomImages (RANDIMG/): RANDIMG.PF, the lists PICS.LST and PETS.LST, the pictures in IMAGES/
-                          (ANSI) and PETSCII/ (.P40 and .P80); a picture that does not fit fails the release
+  RANDIMG-<version>.zip   RandomImages (RANDIMG/): RANDIMG.PF and the art/ folder as it is: ansi.lst, petscii.lst,
+                          ansi/ and petscii/ (.P40 and .P80)
   SHA256SUMS.txt          the checksum of each zip
 
 The zip has fixed timestamps: the same sources give the same zip.
@@ -46,29 +46,12 @@ def wof_extra():
 
 
 def randimg_extra():
-    """RandomImages' pictures and lists, made by its mkindex.py into build/randimg-stage and returned as (file, name in the zip).
-    A picture that is left out (too big, name too long) fails the release (--strict)."""
-    ri = os.path.join(ROOT, "Media", "RandomImages")
-    stage = os.path.join(BUILD, "randimg-stage")
-    if os.path.isdir(stage):
-        shutil.rmtree(stage)
-
-    def index(folder, out, *opts):
-        # the pictures are art/<folder>/, the list to ship is art/<folder>.lst
-        cmd = [sys.executable, os.path.join(ri, "tools", "mkindex.py"), os.path.join(ri, "art", folder),
-               os.path.join(stage, out), "--source-list", os.path.join(ri, "art", folder + ".lst"), "--strict"] + list(opts)
-        if subprocess.run(cmd).returncode:
-            raise SystemExit("mkindex failed for RandomImages (%s)" % folder)
-
-    index("ansi", "IMAGES")                                       # IMAGES/*.ANS and IMAGES/PICS.LST
-    index("petscii", "PETSCII", "--ext", "P40", "--list", "PETS.LST")
-    index("petscii", "PETSCII", "--ext", "P80", "--list", "P80.LST")
-    os.remove(os.path.join(stage, "PETSCII", "P80.LST"))          # one list: the board picks .P80 or .P40 by the width
-    shutil.move(os.path.join(stage, "IMAGES", "PICS.LST"), os.path.join(stage, "PICS.LST"))
-    shutil.move(os.path.join(stage, "PETSCII", "PETS.LST"), os.path.join(stage, "PETS.LST"))
-    files = sorted(os.path.join(d, f) for d, _, fs in os.walk(stage) for f in fs)
-    return [(os.path.relpath(f, ROOT), "RANDIMG/" + os.path.relpath(f, stage).replace(os.sep, "/")) for f in files]
-
+    """RandomImages' art/ folder as it is: the lists (ansi.lst, petscii.lst) and the pictures (ansi/, petscii/), returned as
+    (file in the repo, name in the zip) with the same paths below RANDIMG/. RANDIMG.ASM reads exactly this layout.
+    Nothing is checked or changed here: the tests of Media/RandomImages check the pictures and the lists (run first)."""
+    art = os.path.join(ROOT, "Media", "RandomImages", "art")
+    files = sorted(os.path.join(d, f) for d, _, fs in os.walk(art) for f in fs)
+    return [(os.path.relpath(f, ROOT), "RANDIMG/" + os.path.relpath(f, art).replace(os.sep, "/")) for f in files]
 
 # the PFiles of this repo: folder name on the board, source, title, the files to ship beside the .PF.
 # A game with "parts" is one PFile made of several .PF files (each built on its own, packed beside the main one).

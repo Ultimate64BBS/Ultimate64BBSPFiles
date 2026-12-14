@@ -14,7 +14,7 @@ logon, not a game: it keeps no score and no records, only the list of pictures a
 | `art/ansi.lst` | the list of the ANSI pictures to ship, one name per line, in order; `+NAME` marks a picture that uses row 24 itself |
 | `art/petscii/` | the `.P40` PETSCII pictures (40 columns) and their centered `.P80` versions |
 | `art/petscii.lst` | the list of the PETSCII pictures to ship |
-| `tools/mkindex.py` | copies the pictures named in a list to the install folder and writes the index (`PICS.LST` from `ansi.lst`, `PETS.LST` from `petscii.lst`) |
+| `tools/mkindex.py` | the checker the tests use: every listed picture is there and within the limits, every picture is listed |
 | `tools/p40to80.py` | `python3 Media/RandomImages/tools/p40to80.py` makes the `.P80` versions that are missing |
 | `tools/deploy.py` | uploads an unpacked release to the board over FTP |
 | `tests/test_pictures.py` | checks that every picture is accepted by the build and that the lists fit the PFile |
@@ -28,8 +28,9 @@ python3 scripts/release.py 1.0.0        # -> release/RANDIMG-1.0.0.zip
 python3 -m unittest discover -s Media/RandomImages/tests -v
 ```
 
-The zip holds one folder, `RANDIMG/`: `RANDIMG.PF`, `PFILE.INF`, `PICS.LST`, `PETS.LST`, `README.md`, the pictures in
-`IMAGES/` and the PETSCII pictures in `PETSCII/`. A picture that is too big or has a bad name fails the release.
+The zip holds one folder, `RANDIMG/`: `RANDIMG.PF`, `PFILE.INF`, `README.md`, and `art/` exactly as it is in the
+repository: `ansi.lst`, `petscii.lst`, `ansi/` and `petscii/`. The release does not change or check the art; the tests
+do (they run before the release in the pipeline), so run them before you build.
 
 ## Install
 
@@ -67,19 +68,22 @@ In `LOCAL/MODULES/LOGON/WELCOME.ASC`, the C-Net `sys.welcome` question works as 
 
 Copy `NAME.ans` into `art/ansi/` (up to 12 characters, a DOS Ctrl-Z at the end is dropped) and add `NAME` (or `+NAME`) to
 `art/ansi.lst`; for a PETSCII picture, `NAME.P40` and `NAME.P80` into `art/petscii/` and `NAME` to `art/petscii.lst`. Run the
-tests, build, deploy. A picture that is not in its list is not shipped, and the tests say so; the PFile does not change. Each list (`PICS.LST`, `PETS.LST`)
-holds 176 pictures at most.
+tests, build, deploy. A picture that is not in its list is not shown, and the tests say so; the PFile does not change.
+Each list (`ansi.lst`, `petscii.lst`) holds 176 pictures at most.
 
 ## How it works
 
-`RANDIMG.PF` reads `PICS.LST` from its own folder (`api_read_own`), picks a random name that is not in a 176-bit
-"seen" map kept in its state block, clears the screen and shows `NAME.ANS` from the `IMAGES` folder (`api_show`, which
-also looks in the PFile's own folder when there is no `IMAGES`). When every picture was shown the map is cleared. It
-needs board services 21 to 23 (`api_files`, `api_read_own`, `api_show`), so use an Ultimate64BBS of build 416 or newer
-(`IMAGES` needs it; the services alone, 411).
+The installed folder has the layout of `art/`. `RANDIMG.PF` reads `ANSI.LST` (`PETSCII.LST` for a PETSCII caller) from
+its own folder (`api_read_own`), picks a random name that is not in a 176-bit "seen" map kept in its state block,
+clears the screen and shows `NAME.ANS` from the `ANSI` folder (`PETSCII/NAME.P80` or `.P40` for PETSCII) with
+`api_show`, which takes `SUB/NAME` and picks the ending by the caller (`.P80` first for 80 columns). When every
+picture was shown the map is cleared. It needs board services 21 to 23 (`api_files`, `api_read_own`, `api_show`), so
+use an Ultimate64BBS of build 416 or newer (a folder in the name needs it; the services alone, 411).
 
 ## Known issues
 
-- The release ships both `.P40` and `.P80` files; the PFile itself names only `.P40` (the board picks `.P80` for an
-  80 column caller). Not re-checked after the move.
+- The art is shipped as it is, with the case of the files (`.ans`, `.P40`). The board's file access is not
+  case-sensitive on the C64 Ultimate as far as the Golden Temple board shows (it runs lower case `.ans` files), but
+  this layout has not been tried on a board.
+- The old installs (`IMAGES/`, `PICS.LST`, `PETS.LST`) are not read any more: remove them when updating.
 - This PFile was moved here from its own repository (`RandomImages`); its history is there.

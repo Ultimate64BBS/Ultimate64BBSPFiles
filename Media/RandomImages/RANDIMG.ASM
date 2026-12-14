@@ -1,10 +1,11 @@
 ; RANDIMG.ASM - shows a random picture, never the same one twice until all have been seen (C-Net's RandomImage).
 ;   built by scripts/release.py (pfbuild.py of the board's SDK) from the root of the PFiles repository
-; ANSI callers: IMAGES/NAME.ANS, the names in PICS.LST. PETSCII callers (40 columns): PETSCII/NAME.P40, the names in
-; PETS.LST. An ASCII caller is not shown anything (the PFile leaves at once).
-; PICS.LST / PETS.LST are one picture per line (the name without the extension, up to 12 characters): to add a
+; The layout is that of art/ in the repository, installed as it is: ANSI callers: ANSI/NAME.ANS, the names in ANSI.LST.
+; PETSCII callers: PETSCII/NAME.P40 (or .P80, the board picks by the width), the names in PETSCII.LST. An ASCII
+; caller is not shown anything (the PFile leaves at once).
+; ANSI.LST / PETSCII.LST are one picture per line (the name without the extension, up to 12 characters): to add a
 ; picture, copy it into the folder and add its name, there is nothing to rebuild.
-; Y or Return: another one, N leaves, R repeats the last one (debug), F (or S): asks for the file name of a picture to see (ANSI: IMAGES/NAME.ANS, PETSCII: PETSCII/NAME). A PETSCII caller leaves with the screen cleared and the lower case set ($93, $0E).
+; Y or Return: another one, N leaves, R repeats the last one (debug), F (or S): asks for the file name of a picture to see (ANSI: ANSI/NAME.ANS, PETSCII: PETSCII/NAME). A PETSCII caller leaves with the screen cleared and the lower case set ($93, $0E).
         .enc "none"
         DEBUG = 0                       ; 1: after each picture say which one it was (set to 0 for the shipped build)
 .include "u64bbs.inc"
@@ -15,7 +16,7 @@ MAXPICS = 176                   ; the size of the 'seen' bitmap in PF_STATE (22 
 seen    = PF_STATE+22           ; how many pictures were shown since the bitmap was cleared
 pet     = PF_STATE+23           ; 0 an ANSI caller, 1 a PETSCII caller
 last    = PF_STATE+32           ; debug: the path of the picture shown last (24 bytes), for R
-share   = PF_STATE+25           ; 1: the name in PICS.LST had a + in front: the picture uses row 24 itself, only columns 1-57 are blanked for the question
+share   = PF_STATE+25           ; 1: the name in ANSI.LST had a + in front: the picture uses row 24 itself, only columns 1-57 are blanked for the question
 ask     = PF_STATE+24           ; debug: 1: F was pressed, the next line is the file name of the picture to show
 p_ptr   = PF_SCRATCH+200        ; the text of the list (it stays in the transient buffer while this event runs)
 p_cnt   = PF_SCRATCH+202
@@ -81,17 +82,17 @@ _anl    lda #<s_nl
         rts
 
 show_one:
-        ldx pet                 ; PF_SCRATCH = "PICS.LST" or "PETS.LST"
+        ldx pet                 ; PF_SCRATCH = "ANSI.LST" or "PETSCII.LST" (the names differ in length: copy up to the zero)
         beq _x
         ldx #9
 _x      ldy #0
 _n      lda n_list,x
         sta PF_SCRATCH,y
+        beq _nd
         inx
         iny
-        cpy #9
-        bcc _n
-        jsr api_read_own
+        bne _n
+_nd     jsr api_read_own
         bcs p_gone
         sta p_ptr
         sty p_ptr+1
@@ -170,10 +171,10 @@ _ov     lda ($FB),y             ; over this name
         jsr step
         jmp _ov
 _cp     sty p_idx               ; (Y = where the name starts)
-        ldx #0                  ; PF_SCRATCH = "IMAGES/" or "PETSCII/", then the name
+        ldx #0                  ; PF_SCRATCH = "ANSI/" or "PETSCII/", then the name
         lda pet
         beq _f
-        ldx #8
+        ldx #6
 _f      ldy #0
 _fl     lda n_dir,x
         beq _fd
@@ -232,7 +233,7 @@ _np
         lda #<s_was             ; debug: "that was NAME. " on the line of the question
         ldy #>s_was
         jsr api_mci
-        lda #7                  ; (the name starts after IMAGES/ or PETSCII/ in the path the program opened)
+        lda #5                  ; (the name starts after ANSI/ or PETSCII/ in the path the program opened)
         ldx pet
         beq _dn
         lda #8
@@ -302,10 +303,10 @@ _lcd    lda PF_SCRATCH+100
         bne _pq
         jsr row24
 _pq     jmp do_prompt
-_go     ldx #0                  ; PF_SCRATCH = "IMAGES/" or "PETSCII/", then the name
+_go     ldx #0                  ; PF_SCRATCH = "ANSI/" or "PETSCII/", then the name
         lda pet
         beq _lf
-        ldx #8
+        ldx #6
 _lf     ldy #0
 _lfl    lda n_dir,x
         beq _lfd
@@ -347,10 +348,10 @@ step    iny
 _s      rts
 
 bits    .byte 1, 2, 4, 8, 16, 32, 64, 128
-n_dir   .null "IMAGES/"
+n_dir   .null "ANSI/"                   ; the folders of art/ (api_show takes SUB/NAME, SUB 7 characters at most)
         .null "PETSCII/"
-n_list  .null "PICS.LST"
-        .null "PETS.LST"
+n_list  .null "ANSI.LST"                ; the lists of art/ (n_list+9 is the second: keep "ANSI.LST" 8 characters)
+        .null "PETSCII.LST"
 s_petexit .byte $93, $0E, 0
 s_cls   .text 27, "[2J", 27, "[H", 0
 s_pcls  .byte $93, 0
