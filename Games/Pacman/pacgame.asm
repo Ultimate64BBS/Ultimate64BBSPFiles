@@ -30,7 +30,8 @@ DELAY     = 12              ; jiffies per tick
 GHOST     = $D5             ; (only a marker: a ghost is the sprite s_gh, its eyes s_ey)
 EYES      = $D7
 LVLROW    = 25
-LVLCOL    = 34              ; where the fruit of the level is drawn, bottom right (row 25)
+WS        = 14*WIDE         ; (the wide maze: texts that sit over the middle or the right move by this)
+LVLCOL    = 34+2*WS         ; where the fruit of the level is drawn, bottom right (row 25)
 FR1       = MZ_FR1          ; dots eaten when the fruit comes, the first and the second time
 FR2       = MZ_FR2
 DBG_X     = MZ_DBG_X        ; the debug key leaves one dot
@@ -89,11 +90,14 @@ game_enter:
 _clr    sta PF_STATE,x
         inx
         bne _clr
-        cpy #60                 ; Y = the caller's columns less one (79 on 80, 39 on 40): on 80 the picture goes to the middle
+        sty ps_cols             ; Y = the caller's columns less one (79 on 80, 39 on 40)
+        .if !WIDE
+        cpy #60                 ; on 80 the 40 column picture goes to the middle
         bcc _40
         lda #20
         sta ps_co
-_40     lda #2                  ; single keys that are read while the game clock runs
+_40     .endif
+        lda #2                  ; single keys that are read while the game clock runs
         jsr api_mode
         jmp begin
         .else
@@ -128,12 +132,21 @@ _c40    stx ps_co
 ; PETSCII: any key on the table: PACMAN2.PF starts the game (it clears the state: the flag is set again here)
 petbegin:
         ldy ps_cols
-        ldx #0
+        cpy #60
+        bcc _two
+        ldx #0                  ; 80 columns: part 3 (the wide maze), or part 2 (the small one in the middle)
+        lda #3
+        sta pb_p
+        jsr api_part
+        bcc _got
+        ldy ps_cols
+_two    ldx #0
         lda #2
+        sta pb_p
         jsr api_part
         bcs _np
-        pha
-        lda #1
+_got    pha
+        lda pb_p                ; ps_pet: the part that has the game (the table does not need it)
         sta ps_pet
         pla
         clc
@@ -141,6 +154,7 @@ petbegin:
 _np     lda #PF_LEAVE
         clc
         rts
+pb_p    .byte 0
 
 game_enter:
         ldx #0
@@ -223,11 +237,17 @@ _fwd    cpy #$FF                ; a PETSCII caller: the event goes to part 2
         beq _go
 _fk     tay
         ldx #1
-_go     lda #2
+_go     lda ps_pet              ; (the part that has the game)
         jsr api_part
         bcs _gone
         cmp #PF_LEAVE           ; the game is over: the table
         bne _ok
+        ldx #0                  ; (the game cleared the state: the table is in the middle on 80 columns)
+        ldy ps_cols
+        cpy #60
+        bcc _t40
+        ldx #20
+_t40    stx ps_co
         lda #2
         sta ps_ti
         lda #0
@@ -1645,7 +1665,32 @@ move_draw:
         cmp ps_y
         bne _d
         jsr draw_pac
-_d      jmp draw_ghost
+_d      .if WIDE                ; (another ghost on the cell it left is drawn again; part 2 and the ANSI game have no room for this)
+        ldx ps_i
+        stx ps_t3
+        lda gox,x
+        sta ps_t1
+        lda goy,x
+        sta ps_t2
+        lda #3
+        sta ps_i
+_o      lda ps_i
+        cmp ps_t3
+        beq _s
+        tax
+        lda gx,x
+        cmp ps_t1
+        bne _s
+        lda gy,x
+        cmp ps_t2
+        bne _s
+        jsr draw_ghost
+_s      dec ps_i
+        bpl _o
+        lda ps_t3
+        sta ps_i
+        .endif
+        jmp draw_ghost
 
 draw_actors:
         jsr draw_pac
@@ -1873,8 +1918,30 @@ _go     pla
         ldy #0
 _l      lda (ZPS),y
         beq _d
+        .if WIDE
+        cmp #$FD                ; $FD n: n times down, $FE n: n times right (see pgoto)
+        bcc _p
+        pha
+        iny
+        lda (ZPS),y
+        sta ps_rc
         sty ps_k2
+        pla
+        ldx #$11
+        cmp #$FD
+        beq _m
+        ldx #$1D
+_m      txa
+        pha
+_w      jsr o_put
+        dec ps_rc
+        bne _w
+        pla
+        jmp _n
+        .endif
+_p      sty ps_k2
         jsr o_put
+        .if !WIDE
         cmp #$13                ; a home inside a string: on an 80 column screen go to the middle first
         bne _n
         ldx ps_co
@@ -1884,6 +1951,7 @@ _h      lda #$1D
         jsr o_put
         dec ps_rc
         bne _h
+        .endif
 _n      ldy ps_k2
         iny
         bne _l
@@ -1969,13 +2037,18 @@ s_fblue .byte $1F, 0                ; frightened
 s_fwhite .byte $05, 0
 s_eyes  .byte $05, 0
 s_busy  .text "PAC-MAN IS IN USE.", 13, 10, 0
+        .if WIDE
+s_maze  .text "MAZEW", 0
+s_mazed .text "MAZEWD", 0
+        .else
 s_maze  .text "MAZE", 0
 s_mazed .text "MAZED", 0
+        .endif
 s_cls   .byte $93, $8E, $05, 0
 s_head  .byte $05
         #pgoto 1, 3
         .text "1UP"
-        #pgoto 1, 15
+        #pgoto 1, 15+WS
         .text "HIGH SCORE", 0
 s_sc    .byte $05
         #pgoto 2, 3
@@ -2013,22 +2086,22 @@ d7      .byte $1C, $2B, $20, 0, $20, $2B, 0
 d8      .byte $1C, $2E, $20, 0, $20, $2E, 0
 s_green .byte $1E, 0
 s_lvl   .byte $05
-        #pgoto 25, 26
+        #pgoto 25, 26+2*WS
         .text "LEVEL ", 0
 s_paused .byte $9E
-        #pgoto 2, 17
+        #pgoto 2, 17+WS
         .text "PAUSED", 0
 s_ready .byte $9E
-        #pgoto 2, 17
+        #pgoto 2, 17+WS
         .text "READY!", 0
 s_noready
-        #pgoto 2, 16
+        #pgoto 2, 16+WS
         .text "          ", 0
 s_win   .byte $9E
-        #pgoto 2, 16
+        #pgoto 2, 16+WS
         .text "CLEARED!", 0
 s_over  .byte $1C
-        #pgoto 2, 16
+        #pgoto 2, 16+WS
         .text "GAME OVER", 0
         .else
 gc0     .text 27, "[1;31m", 0       ; red
@@ -2073,7 +2146,11 @@ sqhi    .for i = 0, i < 26, i += 1
         .next
 
         .if PET
+        .if WIDE
+        .include "build/mazew.inc"      ; the wide maze for 80 columns (scripts/petmaze2.py)
+        .else
         .include "build/mazep.inc"      ; the PETSCII maze: constants and tables (scripts/petmaze2.py)
+        .endif
         .else
         .include "build/maze.inc"       ; the constants and the tables (made by scripts/mazedata.py)
         .endif

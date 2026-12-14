@@ -63,15 +63,27 @@ ps_sl     = PF_STATE+154    ; PETSCII: the next string of a sprite
 ps_sh     = PF_STATE+155
 ps_co     = PF_STATE+156    ; PETSCII: columns to the right of the 40 column picture (20 on an 80 column screen, else 0)
 ps_g2     = PF_STATE+157    ; PETSCII: the screen column of the last goto
+ps_t1     = PF_STATE+159    ; scratch
+ps_t2     = PF_STATE+160
+ps_t3     = PF_STATE+161
 ps_cols   = PF_STATE+158    ; the caller's columns (40 or 80), for the start of the game
 
 ; PETSCII: the codes that put the cursor on row, column (1-based) from the top left
 pgoto   .macro row, col
         .byte $13
+        .if WIDE                ; (compact: $FD n = n times down, $FE n = n times right: o_print writes them out)
+        .if \row>1
+        .byte $FD, \row-1
+        .endif
+        .if \col>1
+        .byte $FE, \col-1
+        .endif
+        .else
         .rept \row-1
         .byte $11
         .next
         .rept \col-1
         .byte $1D
         .next
+        .endif
 .endm

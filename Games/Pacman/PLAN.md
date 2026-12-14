@@ -111,5 +111,5 @@ Two keys are not listed on any screen or in the help: `!` leaves one dot on a do
 - 80 columns (C128 mode): the 40 column picture is centred (`ps_co` = 20; `MAZE.P80`/`MAZED.P80`). `api_term` returns columns minus one.
 - Lesson: PF_SCRATCH is 256 bytes and the board's command tables follow at $B600; output buffers must never run past it (tests: petsim Wide).
 - Tests: `python3 tests/petsim.py` (45), `python3 tests/pacsim.py` (100).
-- Open: a wider maze for 80 columns; verify the triangle glyphs on the real board.
+- Wide maze for 80 columns: PACMAN3.PF (`pacman3.asm`, `WIDE = 1`), 30 x 10 cells, `MAZEW.P80`/`MAZEWD.P80`, made by `scripts/petmaze2.py`; PACMAN.PF tries part 3 first and falls back to part 2 (`ps_pet` holds the part number). `PETWIDE=1 python3 tests/petsim.py` tests it.
 

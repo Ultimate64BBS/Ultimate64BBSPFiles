@@ -12,6 +12,7 @@
 ;   +21..+30 the date YYYY/MM/DD   +31 0
         .enc "none"
         .include "u64bbs.inc"
+WIDE = 0
         .include "pacstate.inc"
         * = $E000
         #pf_header pf_enter, pf_input
@@ -32,12 +33,10 @@ pf_input:
 
 pf_enter:
         pha
-        lda ps_pet              ; PETSCII has its own table: records 16..25 (ANSI: 0..9)
-        asl
-        asl
-        asl
-        asl
-        sta pr_b
+        lda ps_pet              ; PETSCII (part 2 or 3) has its own table: records 16..25 (ANSI: 0..9)
+        beq _b
+        lda #16
+_b      sta pr_b
         pla
         cmp #1
         beq show

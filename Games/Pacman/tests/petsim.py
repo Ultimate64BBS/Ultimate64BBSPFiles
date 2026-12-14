@@ -19,7 +19,11 @@ import pacsim                                        # noqa: E402
 from pacsim import Board, BUILD, PAC, SDK, STAY, LEAVE, UP, RIGHT, DOWN, LEFT   # noqa: E402
 
 SRC2 = os.path.join(PAC, "pacman2.asm")
+SRC3 = os.path.join(PAC, "pacman3.asm")
 PF2 = None
+WIDE = bool(os.environ.get("PETWIDE"))      # PETWIDE=1: test PACMAN3.PF (the wide maze, 80 columns) instead of PACMAN2.PF
+WS = 14 if WIDE else 0      # (texts over the middle move by this in the wide game, those on the right twice)
+TO = 20 if WIDE else 0      # (the table is in the middle of an 80 column screen)
 INCP = {}              # the constants of build/mazep.inc
 PASS = set()           # the cells Pac-Man can walk on
 DOT, DOOR, PEL = 0x2E, 0xC0, 0xD5          # a dot, the gate of the ghost house, a pellet (a ring of four round corners)
@@ -99,8 +103,8 @@ def screen_text(s, row, col, n):
 
 def build_pet():
     out = tempfile.mkdtemp(prefix="petsim-")
-    pf = os.path.join(out, "PACMAN2.PF")
-    r = subprocess.run(["64tass", "-b", "-C", "-B", "-I", SDK, "-I", BUILD, "-o", pf, SRC2], capture_output=True, text=True)
+    pf = os.path.join(out, "PACMAN3.PF" if WIDE else "PACMAN2.PF")
+    r = subprocess.run(["64tass", "-b", "-C", "-B", "-I", SDK, "-I", BUILD, "-o", pf, SRC3 if WIDE else SRC2], capture_output=True, text=True)
     if r.returncode:
         raise RuntimeError("64tass failed (PETSCII):\n" + r.stdout + r.stderr)
     with open(pf, "rb") as f:
@@ -113,19 +117,19 @@ def setUpModule():
     if not os.path.isfile(os.path.join(BUILD, "MAZE.P40")):
         raise unittest.SkipTest("no build/MAZE.P40: run scripts/mazedata.py")
     PF2 = build_pet()
-    for line in open(os.path.join(BUILD, "mazep.inc")):
+    for line in open(os.path.join(BUILD, "mazew.inc" if WIDE else "mazep.inc")):
         m = re.match(r"(MZ_\w+) = (\d+)", line)
         if m:
             INCP[m.group(1)] = int(m.group(2))
     sys.path.insert(0, os.path.join(PAC, "scripts"))
     import petmaze2
-    PASS.update((x, y) for y, row in enumerate(petmaze2.ROWS) for x, c in enumerate(row) if c in " .o")
+    PASS.update((x, y) for y, row in enumerate(petmaze2.ROWS_W if WIDE else petmaze2.ROWS) for x, c in enumerate(row) if c in " .o")
 
 
 class PetBoard(Board):
     """A caller with a 40 column PETSCII terminal (api_term = 2)."""
 
-    def __init__(self, seed=1, cols=40):
+    def __init__(self, seed=1, cols=80 if WIDE else 40):
         super().__init__(seed)
         self.term = 2
         self.cols = cols
@@ -146,8 +150,12 @@ class PetBoard(Board):
         self._setc(False)
 
     def _part(self):
-        if self.mpu.a != 2:
+        if self.mpu.a not in (2, 3):
             return super()._part()
+        if self.mpu.a != (3 if WIDE else 2):
+            self.mpu.a = 0          # (no such part: PACMAN.PF falls back to the next)
+            self._setc(True)
+            return
         if self.parts_missing:
             self.mpu.a = 0
             self._setc(True)
@@ -231,10 +239,10 @@ class Hand(unittest.TestCase):
         b = PetBoard()
         self.assertEqual(b.start(), STAY)
         self.assertFalse(b.carry())
-        self.assertEqual(b.byte("ps_pet"), 1)
+        self.assertEqual(b.byte("ps_pet"), 3 if WIDE else 2)
         self.assertEqual(b.door, 1)
         self.assertEqual(b.mode, 2)
-        self.assertEqual(b.shown, ["MAZE"])
+        self.assertEqual(b.shown, ["MAZEW" if WIDE else "MAZE"])
         self.assertIsNotNone(b.after)
         self.assertEqual(b.screen.faults, [])
 
@@ -261,7 +269,7 @@ class Hand(unittest.TestCase):
 
     def test_state_is_cleared_after_the_hand_over(self):
         b = new_pet()
-        self.assertEqual(b.byte("ps_pet"), 1, "set after the part cleared the state")
+        self.assertEqual(b.byte("ps_pet"), 3 if WIDE else 2, "the part, set after the part cleared the state")
         self.assertEqual(b.score(), 0)
 
 
@@ -275,13 +283,13 @@ class Picture(unittest.TestCase):
         self.assertEqual(s.at(top + 2 * h + 1, left), 0xAD)
         self.assertEqual(s.at(top, left + 2 * w + 1), 0xAE)
         self.assertEqual(s.at(top + 2 * h + 1, left + 2 * w + 1), 0xBD)
-        self.assertLessEqual(left + 2 * w + 1, 39, "nothing in the last column")
+        self.assertLessEqual(left + 2 * w + 1, 79 if WIDE else 39, "nothing in the last column")
         self.assertLessEqual(top + 2 * h + 1, 24, "the bottom row is for the lives")
 
     def test_header(self):
         b = new_pet()
         self.assertEqual(b.screen.text(1, 3, 3), [0x31, 0x55, 0x50])
-        self.assertEqual(b.screen.text(1, 15, 10), [0x48, 0x49, 0x47, 0x48, 0x20, 0x53, 0x43, 0x4F, 0x52, 0x45])
+        self.assertEqual(b.screen.text(1, 15 + WS, 10), [0x48, 0x49, 0x47, 0x48, 0x20, 0x53, 0x43, 0x4F, 0x52, 0x45])
 
     def test_dots_and_pellets(self):
         b = new_pet()
@@ -303,7 +311,7 @@ class Picture(unittest.TestCase):
         b = new_pet()
         self.assertEqual(b.screen.text(25, 3, 9), LIFE * 3)
         self.assertEqual(b.screen.text(25, 18, 3), [0x20] * 3)
-        self.assertEqual(b.screen.text(25, 26, 7), [0x4C, 0x45, 0x56, 0x45, 0x4C, 0x20, 0x31])
+        self.assertEqual(b.screen.text(25, 26 + 2 * WS, 7), [0x4C, 0x45, 0x56, 0x45, 0x4C, 0x20, 0x31])
 
     def test_start_prints_little(self):
         b = PetBoard()
@@ -313,9 +321,9 @@ class Picture(unittest.TestCase):
 
     def test_ready(self):
         b = new_pet()
-        self.assertEqual(b.screen.text(2, 17, 6), [0x52, 0x45, 0x41, 0x44, 0x59, 0x21])
+        self.assertEqual(b.screen.text(2, 17 + WS, 6), [0x52, 0x45, 0x41, 0x44, 0x59, 0x21])
         b.skip_ready()
-        self.assertEqual(b.screen.text(2, 16, 10), [0x20] * 10)
+        self.assertEqual(b.screen.text(2, 16 + WS, 10), [0x20] * 10)
 
 
 class Play(unittest.TestCase):
@@ -478,12 +486,12 @@ class Misc(unittest.TestCase):
     def test_pause(self):
         b = started()
         b.key("p")
-        self.assertEqual(b.screen.text(2, 17, 6), [0x50, 0x41, 0x55, 0x53, 0x45, 0x44])
+        self.assertEqual(b.screen.text(2, 17 + WS, 6), [0x50, 0x41, 0x55, 0x53, 0x45, 0x44])
         p = b.pos()
         b.ticks(3)
         self.assertEqual(b.pos(), p)
         b.key("p")
-        self.assertEqual(b.screen.text(2, 16, 10), [0x20] * 10)
+        self.assertEqual(b.screen.text(2, 16 + WS, 10), [0x20] * 10)
         self.assertEqual(b.screen.faults, [])
 
     def test_quit_records_and_leaves(self):
@@ -529,7 +537,7 @@ class Misc(unittest.TestCase):
             b.tick()
             if b.byte("ps_nl"):
                 break
-        self.assertEqual(b.screen.text(2, 16, 8), [0x43, 0x4C, 0x45, 0x41, 0x52, 0x45, 0x44, 0x21])
+        self.assertEqual(b.screen.text(2, 16 + WS, 8), [0x43, 0x4C, 0x45, 0x41, 0x52, 0x45, 0x44, 0x21])
         for _ in range(40):
             b.tick()
             if b.byte("ps_lvl") == 2 and not b.byte("ps_wait"):
@@ -550,7 +558,7 @@ def end_game(b, score, level=1, handle=b"TESTER"):
 
 def row(b, n):
     """The text of place n (1..10) of the table on the screen, from the column of the place number."""
-    return "".join(chr(c & 0xFF) for c in b.screen.rows[6 + n - 1][3:33])
+    return "".join(chr(c & 0xFF) for c in b.screen.rows[6 + n - 1][3 + TO:33 + TO])
 
 
 class Leaderboard(unittest.TestCase):
@@ -559,7 +567,7 @@ class Leaderboard(unittest.TestCase):
         b.start(play=False)
         b.to_table()
         self.assertEqual(b.screen.faults, [])
-        self.assertEqual(b.screen.text(2, 17, 7), [0x50, 0x41, 0x43, 0x2D, 0x4D, 0x41, 0x4E])
+        self.assertEqual(b.screen.text(2, 17 + TO, 7), [0x50, 0x41, 0x43, 0x2D, 0x4D, 0x41, 0x4E])
         self.assertEqual(row(b, 1).strip(), "1 ---")
         self.assertIn(0x41, b.screen.rows[20], "the prompt")
         self.assertEqual(b.door, 0, "nobody is playing yet")
@@ -585,7 +593,7 @@ class Leaderboard(unittest.TestCase):
         end_game(b, 1230, 3, b"ZED")
         self.assertEqual(row(b, 1), " 1 ZED               1230 L 3 ", "place, handle, score, level")
         self.assertEqual(b.byte("ps_rk"), 1)
-        self.assertEqual(b.screen.colour(7, 4), 0x9E, "the new score is yellow")
+        self.assertEqual(b.screen.colour(7, 4 + TO), 0x9E, "the new score is yellow")
         self.assertEqual(b.screen.faults, [])
         self.assertEqual(b.key(" "), LEAVE)
         self.assertEqual(b.door, 0)
@@ -639,6 +647,7 @@ class Leaderboard(unittest.TestCase):
 class Wide(unittest.TestCase):
     """An 80 column PETSCII caller (a C128): the 40 column picture is in the middle."""
 
+    @unittest.skipIf(WIDE, "the wide game is not centred")
     def test_the_maze_is_in_the_middle(self):
         b = PetBoard(cols=80)
         b.start()
@@ -648,6 +657,7 @@ class Wide(unittest.TestCase):
         self.assertEqual(b.byte("ps_co"), 20)
         self.assertEqual(b.screen.faults, [])
 
+    @unittest.skipIf(WIDE, "the wide game is not centred")
     def test_the_game_follows(self):
         b = PetBoard(cols=80)
         b.start()
@@ -664,6 +674,7 @@ class Wide(unittest.TestCase):
             self.assertNotEqual(b.screen.at(r, c) | b.screen.at(r, c + 1) | b.screen.at(r + 1, c) | b.screen.at(r + 1, c + 1), 0x20)
         self.assertEqual(b.screen.faults, [])
 
+    @unittest.skipIf(WIDE, "the wide game is not centred")
     def test_header_and_bar_move_too(self):
         b = PetBoard(cols=80)
         b.start()

@@ -24,6 +24,23 @@ ROWS = [
     ".##.#.######.#.##.",
     "o........ .......o",
 ]
+# the wide maze (30 x 10 cells) for an 80 column screen: the left half is written, the right half is its mirror image
+HALF = [
+    "o..............",
+    ".##.###.##.###.",
+    "...............",
+    ".##.#.##.###.#.",
+    "  .............",
+    ".##.#.##.#..HHD",
+    ".##.#.##.#..H  ",
+    ".##.#.##.#..HHH",
+    ".##.#.##.#.####",
+    "o..............",
+]
+ROWS_W = [h + h[::-1] for h in HALF]
+ROWS_W[9] = ROWS_W[9][:15] + ' ' + ROWS_W[9][16:]
+PAC_W = (15, 9)
+DBG_W = (13, 9)
 PAC = (9, 9)          # where Pac-Man starts, moving left
 DBG = (7, 9)          # the debug key leaves this dot (two cells from the start)
 SCR_ROW, SCR_COL = 3, 2
@@ -40,7 +57,7 @@ DIRS = ((-1, 0), (0, 1), (1, 0), (0, -1))
 RING = ((0xD5, 0xC9), (0xCA, 0xCB))      # the pellet: a ring of four round corners
 
 
-def check(rows):
+def check(rows, PAC=PAC):
     """Every way has two exits, everything is connected (the tunnel rows wrap round)."""
     H, W = len(rows), len(rows[0])
     assert all(len(r) == W for r in rows)
@@ -162,9 +179,9 @@ def bitmap(rows, pick):
     return out
 
 
-def inc_text(rows):
+def inc_text(rows, PAC=PAC, DBG=DBG):
     H, W = len(rows), len(rows[0])
-    tun = check(rows)
+    tun = check(rows, PAC)
     dots = sum(r.count('.') + r.count('o') for r in rows)
     house = [(x, y) for y in range(H) for x in range(W) if rows[y][x] in 'HD']
     door = [(x, y) for y in range(H) for x in range(W) if rows[y][x] == 'D']
@@ -174,7 +191,7 @@ def inc_text(rows):
         return name + ':\n' + '\n'.join('    .byte ' + ', '.join('$%02x' % b for b in data[i:i + 4]) for i in range(0, len(data), 4))
     dx, dy = DBG
     lines = [
-        '; mazep.inc: made by scripts/petmaze2.py, do not edit',
+        '; maze include: made by scripts/petmaze2.py, do not edit',
         f'MZ_W = {W}', f'MZ_H = {H}', f'MZ_DOTS = {dots}',
         f'MZ_SCR_ROW = {SCR_ROW}', f'MZ_SCR_COL = {SCR_COL}',
         f'MZ_PAC_X = {PAC[0]}', f'MZ_PAC_Y = {PAC[1]}', f'MZ_TUNNEL_Y = {tun[0]}',
@@ -191,6 +208,13 @@ def inc_text(rows):
     return '\n'.join(lines) + '\n'
 
 
+def main_wide():
+    open(os.path.join(OUT, 'mazew.inc'), 'w').write(inc_text(ROWS_W, PAC_W, DBG_W))
+    open(os.path.join(OUT, 'MAZEW.P80'), 'wb').write(p40(ROWS_W))
+    open(os.path.join(OUT, 'MAZEWD.P80'), 'wb').write(p40(ROWS_W, dots=False))
+    print('wide maze %dx%d, dots %d, ok' % (len(ROWS_W[0]), len(ROWS_W), sum(r.count('.') + r.count('o') for r in ROWS_W)))
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     open(os.path.join(OUT, 'mazep.inc'), 'w').write(inc_text(ROWS))
@@ -204,3 +228,4 @@ def main():
 
 if __name__ == '__main__':
     main()
+    main_wide()

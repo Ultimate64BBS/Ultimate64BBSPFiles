@@ -2,4 +2,5 @@
 ; PACMAN.PF hands every event of a PETSCII caller to it with api_part.
 ;   64tass -b -C -B -I <sdk> -I build -o PACMAN2.PF pacman2.asm
 PET = 1
+WIDE = 0
         .include "pacgame.asm"
