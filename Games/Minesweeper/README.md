@@ -65,8 +65,8 @@ Flagging a revealed square does nothing. Revealing a flagged square does nothing
 
 - **You lose** when you reveal a mine. Every mine is shown as `*`, the message "BOOM!" appears, and the
   move count and the "mines hit" counter go up.
-- **You win** when the squares that are neither revealed nor flagged number no more than the mines
-  (the win check in the code). The mines are shown, "Congratulations!" appears, and the game is saved to
+- **You win** when the squares that are not revealed number no more than the mines (a flag is a marker
+  and does not count as cleared). The mines are shown, "Congratulations!" appears, and the game is saved to
   the leaderboard.
 
 After any end you are asked "Play again? (y/N)". `Y` starts a new board at the next mine count.
@@ -152,10 +152,11 @@ Revealing a blank square reveals its neighbours, and so on. Recursion would be t
 stack fills, the game sets an overflow flag and rescans the board for revealed blanks that still border
 hidden squares, so a large open area still clears fully.
 
-### Why the mines are placed before the first move
+### Why the first reveal is safe
 
-The mines are placed when the board is made, with `api_rand`, before the first move. **There is no safe first
-move:** the first square you reveal can be a mine. This is how the door plays. See [Known issues](#known-issues).
+The mines are placed when the board is made, with `api_rand`, before the first move. The first square you reveal is never a
+mine: if there is one under it, it moves to the first square (from the top left) that is neither a mine nor that square. The door
+did not do this. Later reveals are not protected.
 
 ### Why the leaderboard is "last winner"
 
@@ -164,21 +165,15 @@ game uses. A ranked table with sorting and one entry per player is not built.
 
 ### Why `F` does not decide the win
 
-A flag is a marker, so the game's win check counts revealed and flagged squares together and does not
-check that the flags are on mines. See [Known issues](#known-issues).
+A flag is only a marker: the win check counts revealed squares alone, and compares the squares that are not revealed with the
+mines. A flag on the wrong square does not win the game for you.
 
 ---
 
 ## Known issues
 
-These were found by reading the code. The simulator test for the first one is marked as an expected failure. Nothing here has been run on a real board.
-
-- **Flags count toward the win.** The win check counts revealed squares plus flagged squares
-  (`popcnt` reads the revealed and flagged maps together). A flag does not have to be on a mine. A player
-  could flag squares that are safe and still be shown the win while a safe square is hidden. The fix is to
-  count only revealed squares and compare the hidden count, or to check the flags against the mines.
-- **No safe first move.** The first reveal can be a mine. A first-move guarantee would move one mine away
-  from the first square.
+None at the moment. (Until 2026-12-16 two were listed: flags counted toward the win, and the first reveal could be a mine. Both
+are fixed; see [Why the first reveal is safe](#why-the-first-reveal-is-safe).)
 
 ---
 
@@ -192,8 +187,7 @@ says "Enlightener!", as the source does.
 - `python3 Games/Minesweeper/tests/minesim.py -v` (from the root of the PFiles repository) runs the tests on a 6502 simulator (py65). It assembles the PFile with
   64tass, loads it at `$E000` and answers the service table in Python. The tests cover the start, the
   geometry and cursor wrap, reveals and flood fill, mines, flags, the menus, the leaderboard and the store.
-  One test is marked as an expected failure: it is the flag problem in [Known issues](#known-issues). When
-  that is fixed the test passes and the marker must be removed.
+  The tests also cover the flag win check and the safe first reveal.
 - The `sdk/` folder of the board repo is needed for the build and the tests. `U64BBS_SDK` points at it. Without
   it, the tests look for an `Ultimate64BBS/sdk` folder in each parent folder above this one.
 - CI (`.github/workflows/ci.yml`) runs the tests and packs a build on every push and pull request.

@@ -249,8 +249,10 @@ class Board:
         addr, bit = self._bit(mp, x, y)
         self.mem[addr] = (self.mem[addr] | bit) if on else (self.mem[addr] & ~bit & 0xFF)
 
-    def layout(self, mines=(), revealed=(), flags=()):
-        """Set the squares: mines, revealed and flagged. Everything else is hidden and safe."""
+    def layout(self, mines=(), revealed=(), flags=(), first=False):
+        """Set the squares: mines, revealed and flagged. Everything else is hidden and safe. A board set by hand is a game
+        in progress (the first reveal is no longer protected) unless first=True."""
+        self.setb("first", 1 if first else 0)
         for mp in ("M_MINE", "M_REV", "M_FLG"):
             for i in range(72):
                 self.mem[self.L[mp] + i] = 0
@@ -549,12 +551,10 @@ class Leaderboard(unittest.TestCase):
         self.assertEqual(b.store_rec(1)[1], 2)
 
 
-class Known(unittest.TestCase):
-    @unittest.expectedFailure
+class Fixed(unittest.TestCase):
     def test_flags_do_not_count_as_cleared_squares(self):
-        # KNOWN ISSUE: the win check counts flagged squares as done (popcnt reads the revealed and the
-        # flagged maps together). Here every square but one mine is flagged and nothing is revealed,
-        # so no safe square is cleared, but the game is declared won. Passing this test means it is fixed.
+        # (was a known issue) the win check counted flagged squares as done. Here every square but one mine is flagged
+        # and nothing is revealed, so no safe square is cleared and the game must not be won.
         b = new_board()
         mine = (W - 1, H - 1)
         b.layout(mines=[mine], flags=[(x, y) for y in range(H) for x in range(W) if (x, y) != mine])
@@ -562,6 +562,44 @@ class Known(unittest.TestCase):
         b.place_cursor(0, 0)
         b.arrow(RIGHT)
         self.assertNotEqual(b.byte("phase"), PH_AGAIN)
+
+
+    def test_the_first_reveal_is_never_a_mine(self):
+        b = new_board()
+        b.layout(mines=[(5, 5), (6, 6)], first=True)      # (5,5) has a mine next to it, so it is a number once it is safe: no flood fill
+        b.place_cursor(5, 5)
+        b.key(" ")
+        self.assertEqual(b.byte("phase"), PH_PLAY, "the first square was a mine (or the board was won at once)")
+        self.assertEqual(b.mine_count(), 2, "the mine moved, it was not lost")
+        self.assertFalse(b.get("M_MINE", 5, 5))
+        self.assertTrue(b.get("M_MINE", 0, 0), "it goes to the first free square")
+        self.assertTrue(b.get("M_REV", 5, 5))
+        self.assertEqual(b.mine_count(), 2)
+
+    def test_the_first_reveal_moves_the_mine_past_a_mine_in_the_corner(self):
+        b = new_board()
+        b.layout(mines=[(5, 5), (6, 6), (0, 0)], first=True)
+        b.place_cursor(5, 5)
+        b.key(" ")
+        self.assertEqual(b.byte("phase"), PH_PLAY)
+        self.assertEqual(b.mine_count(), 3)
+        self.assertTrue(b.get("M_MINE", 1, 0), "(0,0) is a mine already: the next free square")
+
+    def test_the_second_reveal_can_hit_a_mine(self):
+        b = new_board()
+        b.layout(mines=[(5, 5), (9, 9), (4, 4)], first=True)
+        b.place_cursor(5, 4)                              # touches two mines: a number, no flood fill
+        b.key(" ")
+        self.assertEqual(b.byte("phase"), PH_PLAY)
+        b.place_cursor(9, 9)
+        b.key(" ")
+        self.assertEqual(b.byte("phase"), PH_AGAIN, "the second reveal is not protected")
+
+    def test_a_fresh_board_protects_the_first_square(self):
+        for _ in range(5):
+            b = new_board()
+            b.key(" ")
+            self.assertNotEqual(b.byte("phase"), PH_AGAIN)
 
 
 if __name__ == "__main__":

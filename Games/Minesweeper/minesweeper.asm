@@ -39,6 +39,7 @@ reck    = PF_STATE+18
 bi      = PF_STATE+19
 tcol    = PF_STATE+20
 akey    = PF_STATE+21           ; the arrow being handled (cnt is used by the drawing)
+first   = PF_STATE+22           ; 1 until the first reveal of a board: that square is never a mine
 M_MINE  = PF_STATE+24           ; three bit maps of 570 squares (72 bytes each)
 M_REV   = M_MINE+72
 M_FLG   = M_REV+72
@@ -81,7 +82,7 @@ pf_in2: ldx esc
         rts
 _arrow  ldx #0
         stx esc
-        ora #$80                ; an arrow: A-D plus $80
+        and #7                  ; an arrow: A-D as 1-4 (the shifted PETSCII letters are $C1-$DA, so no key may use those)
         bne _go
 _ne     cmp #27
         bne _up
@@ -117,9 +118,9 @@ play_key:
         beq do_q
         cmp #' '
         beq do_reveal
-        cmp #$C1
+        cmp #1
         bcc pf_in2._stay
-        cmp #$C5
+        cmp #5
         bcc do_arrow
         bcs pf_in2._stay
 
@@ -207,14 +208,14 @@ do_arrow:
         jsr glyph
         jsr draw_sq
         lda akey
-        cmp #$C1
+        cmp #1
         bne _d
         dec cy
         bpl _m
         lda #HEIGHT-1
         sta cy
         bne _m
-_d      cmp #$C2
+_d      cmp #2
         bne _r
         inc cy
         lda cy
@@ -223,7 +224,7 @@ _d      cmp #$C2
         lda #0
         sta cy
         beq _m
-_r      cmp #$C3
+_r      cmp #3
         bne _l
         inc cx
         lda cx
@@ -261,7 +262,16 @@ _go     inc moves
         bne _u
         inc moves+1
 _u      jsr upd_moves
+        lda first               ; the first reveal of a board is never a mine: it moves to the first free square
+        beq _chk
+        lda #0
+        sta first
         lda cx
+        ldy cy
+        jsr is_mine
+        beq _chk
+        jsr move_mine
+_chk    lda cx
         ldy cy
         jsr is_mine
         beq _safe
@@ -345,11 +355,11 @@ ask_again:
         lda #PF_STAY
         rts
 
-; the number of revealed and flagged squares -> $F7/$F8
+; the number of revealed squares -> $F7/$F8 (a flag is a marker: it does not count)
 popcnt: lda #0
         sta $F7
         sta $F8
-        ldy #143
+        ldy #71
 _b      lda M_REV,y
         beq _n
 _c      lsr a
@@ -375,6 +385,8 @@ _z      sta M_MINE,x
         sta cy
         sta moves
         sta moves+1
+        lda #1
+        sta first
         lda mines
         sta cnt
 _pl     jsr api_rand
@@ -597,6 +609,38 @@ _n      inc ax
         bne _y
         rts
 
+; move_mine: the mine under the cursor goes to the first square that is neither a mine nor the cursor
+move_mine:
+        lda #0
+        sta ay
+_my     lda #0
+        sta ax
+_mx     lda ax
+        cmp cx
+        bne _mt
+        lda ay
+        cmp cy
+        beq _mn
+_mt     lda ax
+        ldy ay
+        jsr is_mine
+        bne _mn
+        lda ax
+        ldy ay
+        jsr set_mine
+        lda cx
+        ldy cy
+        jmp clr_mine
+_mn     inc ax
+        lda ax
+        cmp #WIDTH
+        bne _mx
+        inc ay
+        lda ay
+        cmp #HEIGHT
+        bne _my
+        rts
+
 ; --- the bit maps: A = x, Y = y
 bitadr: sta $F7
         lda rb_lo,y
@@ -643,6 +687,13 @@ set_rev jsr bitadr
         lda M_REV,x
         ora $FA
         sta M_REV,x
+        rts
+clr_mine jsr bitadr
+        eor #$FF
+        sta $FA
+        lda M_MINE,x
+        and $FA
+        sta M_MINE,x
         rts
 clr_flg jsr bitadr
         eor #$FF
