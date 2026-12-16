@@ -27,7 +27,7 @@ pf_en2: jsr api_term
         lda #PF_LEAVE
         rts
 _pet    inc term                ; PETSCII: 1 for 40 columns, 2 for 80 or more
-        cpx #80
+        cpx #60                 ; (a caller of 80 columns reports 79 or 80)
         bcc _ansi
         inc term
 _ansi   ldx #15                 ; the rows: 15 for ANSI, 20 for PETSCII

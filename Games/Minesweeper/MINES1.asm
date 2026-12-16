@@ -217,6 +217,10 @@ _col    jsr glyph_p
         lda ax
         cmp #WIDTH
         bne _col
+        ldx bix                 ; reverse off at the end of the row (the cursor may have been the last square)
+        lda #$92
+        sta PF_SCRATCH,x
+        inc bix
         jsr pout
 _nx     inc ay
         lda ay
