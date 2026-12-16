@@ -946,16 +946,16 @@ _cnts   lda #1
         ldx #<s_booms
         ldy #>s_booms
 one_cnt:
-        stx $FD
-        sty $FE
+        stx oc_l                ; (not $FD/$FE: a service call may change them)
+        sty oc_h
         pha
         pla
         ldx #<(PF_SCRATCH+64)
         ldy #>(PF_SCRATCH+64)
         jsr api_store_get
         bcs _r
-        lda $FD
-        ldy $FE
+        lda oc_l
+        ldy oc_h
         jsr api_mci
         lda PF_SCRATCH+65
         ldy PF_SCRATCH+66
@@ -964,6 +964,8 @@ one_cnt:
         ldy #>s_nl
         jmp api_mci
 _r      rts
+oc_l    .byte 0
+oc_h    .byte 0
 
 s_noansi .text 25, "n1Minesweeper needs an ANSI or PETSCII terminal.", 25, "n1", 0
 s_title  .text 25, "f1", 25, "cf Minesweeper! v0.2(beta)        ", 25, "c9by ", 25, "cb", "Enlightener!     ", 25, "c2", "Moves:       Mines:", 25, "n1", 0

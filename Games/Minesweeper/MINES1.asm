@@ -79,9 +79,13 @@ pout    ldx bix
         jmp api_print
 
 ; pmsg: A/Y = lines: a row, the text (zero ended); the list ends with a row 0. Each line is put at its row, from column 0
-pmsg    sta $FB
-        sty $FC
-_ln     ldy #0
+pmsg    sta pml                 ; (the pointer is kept here: $FB-$FE may be changed by every service call, api_print too)
+        sty pmh
+_ln     lda pml
+        sta $FB
+        lda pmh
+        sta $FC
+        ldy #0
         lda ($FB),y
         beq _done
         sta ay
@@ -101,10 +105,11 @@ _c      lda ($FB),y
 _e      tya
         sec
         adc $FB
-        sta $FB
-        bcc _p
-        inc $FC
-_p      jsr pout
+        sta pml
+        lda #0
+        adc $FC
+        sta pmh
+        jsr pout
         jmp _ln
 _done   clc
         rts
@@ -376,19 +381,21 @@ _x      clc
         rts
 
 ; one_cnt: A = the record, X/Y = its label (a one line message): the label, then the number, when there is such a record
-one_cnt stx $FD
-        sty $FE
+one_cnt stx pml
+        sty pmh
         ldx #<LB2
         ldy #>LB2
         jsr api_store_get
         bcs _r
-        lda $FD
-        ldy $FE
+        lda pml
+        ldy pmh
         jsr pmsg
         lda LB2+1
         ldy LB2+2
         jmp api_num
 _r      rts
+pml     .byte 0                 ; the line pointer of pmsg and one_cnt (not $FB-$FE: a service call may change them)
+pmh     .byte 0
 
         .include "MSBITS.INC"
 
