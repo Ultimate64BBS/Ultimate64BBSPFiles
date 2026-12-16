@@ -190,7 +190,7 @@ _k7     cpx #5
         lda #3
         jmp p7
 _k8     cpx #6
-        bne _k9
+        bne _kr
         lda #0
         sta ST_DOC
         lda ST_BRD              ; (f_docs clears the screen itself on the PETSCII board)
@@ -201,18 +201,11 @@ _k8     cpx #6
         jsr o_s
         jsr o_flush
 _k8b    jmp f_docs
-_k9     cpx #9
-        bcs _ka
 _kr     clc                     ; ? and / draw the menu again
         lda #2
         rts
-_ka     lda #<p_soon            ; V U M 2: not built yet
-        ldy #>p_soon
-        jsr o_s
-        jmp back
-
-keys    .text "HYALBSI?/VUM2"
-keys_n  = 13
+keys    .text "HYALBSI?/"
+keys_n  = 9
 
 ; dbgb: the debug way into the bonus round (ANSI): the key ! at the menu, only while the file DEBUG.TXT is in the PFile's folder
 dbgb    ldx ST_BRD
@@ -489,6 +482,11 @@ _d0     lda s_docs,x
         beq _d1
         inx
         bne _d0
+        lda ST_BRD              ; the PETSCII board has its own paging: DOCP.TXT
+        cmp #2
+        bne _d1
+        lda #'P'
+        sta PF_SCRATCH+3
 _d1     jsr api_read_own
         bcs _dend
         sta ST_PL
@@ -501,17 +499,21 @@ _dsk    lda ST_LC
         bcs _dend
         dec ST_LC
         jmp _dsk
-_dsh    lda #18
-        ldx ST_BRD
-        cpx #2
-        bne _dsp
-        lda #10                 ; (a line of the text is two rows on 40 columns)
-_dsp    sta ST_LC
+_dsh    lda #250                ; (a page ends at a form feed line of the text)
+        sta ST_LC
 _dln    lda ST_LC
         beq _dmore
         jsr dl_len
         sta ST_T2
-        tay
+        ldy #0
+        lda (PTR),y
+        cmp #12                 ; a form feed: the page is full (the paragraph after it would not fit)
+        bne _dlf
+        jsr dl_adv
+        inc ST_DOC
+        bcs _dend
+        jmp _dmore
+_dlf    ldy ST_T2
         lda (PTR),y             ; the end of the line: a zero for the moment
         sta ST_T1
         bne _dl3
@@ -571,7 +573,6 @@ p_says2 .text " ", CY,"cd", 0
 p_prompt .text CY,"n1", CY,"cb", "Menu", CY,"c9", ": ", CY,"cf", ">>>--", CY,"ca", "2", CY,"cf", ",", CY,"ce", "U", CY,"cf", ",", CY,"ca", "H", CY,"cf", ",", CY,"ce", "Y", CY,"cf", ",", CY,"ca", "A", CY,"cf", ",", CY,"ce", "P", CY,"cf", ",", CY,"ca", "L", CY,"cf", ","
          .text CY,"ce", "B", CY,"cf", ",", CY,"ca", "V", CY,"cf", ",", CY,"ce", "S", CY,"cf", ",", CY,"ca", "I", CY,"cf", ",", CY,"cd", "Q", CY,"cf", ",", CY,"cb", "?", CY,"cf", "=", CY,"cb", "Menu", CY,"cf", "--> ", 0
 p_lp    .text "      ", CY,"c6", "The Last Player Was", CY,"c9", ": ", CY,"ca", 0
-p_soon  .text CY,"n1", CY,"c9", "Not built yet.", CY,"n1", 0
 p_more  .text CY,"n1", CY,"c6", "More: ", CY,"ca", "any key", CY,"c6", ", ", CY,"cd", "Q", CY,"c6", " quits ", 0
 p_hofs  .text "Here are the ", CY,"cf", "High Scores", 0
 p_lw    .text "Here are the ", CY,"ce", "Last 8 Winners", 0
