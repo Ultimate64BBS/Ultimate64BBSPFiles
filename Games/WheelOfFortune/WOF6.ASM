@@ -7,6 +7,8 @@
 pf_enter
         cmp #1                  ; function 1: the tiles of the welcome teaser (see teaser)
         beq teaser
+        cmp #8                  ; function 8: "You really wish to QUIT?" of the PETSCII menu (A = 1: not this board)
+        beq f_quit
         jmp status
 
 pf_input
@@ -14,9 +16,34 @@ pf_input
         lda #PF_LEAVE
         rts
 
+; f_quit: the question of Q at the menu on the PETSCII board: a blank line, then the question centred (31 of 40 columns; the 80
+; column board draws 20 columns in). The other boards: A = 1, the main part says it.
+f_quit  lda ST_BRD
+        cmp #2
+        beq _fq
+        lda #1
+        rts
+_fq     lda #0
+        sta ST_OX
+        lda #<p_quitn
+        ldy #>p_quitn
+        jsr o_s
+        lda #4
+        ldx ST_WIDE
+        beq _fq1
+        lda #24
+_fq1    jsr o_pad
+        lda #<p_quit40
+        ldy #>p_quit40
+        jsr o_s
+        jsr o_flush
 done    clc
         lda #0
         rts
+
+p_quitn  .text CY,"n1", CY,"n1", 0
+p_quit40 .text CY,"c6", "you really wish to ", CY,"cb", "quit", CY,"c6", "? (y/n): ", 0
+
 
         .include "WOFOUT.INC"
 

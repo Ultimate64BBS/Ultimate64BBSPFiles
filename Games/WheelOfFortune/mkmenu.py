@@ -45,7 +45,7 @@ def band(r, label):
 band(6, "WHEEL OF FORTUNE MAIN MENU")
 
 # the thin frame round the entries
-X1, X2, Y1, Y2 = 1, 38, 8, 13
+X1, X2, Y1, Y2 = 1, 38, 8, 14
 for c in range(X1 + 1, X2):
     put(Y1, c, 0x60, LGR); put(Y2, c, 0x60, LGR)
 for r in range(Y1 + 1, Y2):
@@ -53,18 +53,19 @@ for r in range(Y1 + 1, Y2):
 put(Y1, X1, 0xB0, LGR); put(Y1, X2, 0xAE, LGR); put(Y2, X1, 0xAD, LGR); put(Y2, X2, 0xBD, LGR)
 
 # the entries: <K>rest, two columns (the keys that work on this board)
-left = [("H", "ALL OF FAME"), ("Y", "OUR STATS"), ("A", "LL PLAYERS"), ("S", "EE MILLIONAIRES")]
-right = [("P", "LAY WOF GAME"), ("L", "AST 8 PUZZLES"), ("B", "ONUS PUZZLES"), ("I", "NSTRUCTIONS")]
+left = [("P", "LAY WOF GAME"), ("H", "ALL OF FAME"), ("Y", "OUR STATS"), ("A", "LL PLAYERS"), ("S", "EE MILLIONAIRES")]
+right = [("L", "AST 8 PUZZLES"), ("B", "ONUS PUZZLES"), ("I", "NSTRUCTIONS"), ("2", " H2H GAME")]
 def entry(r, c, k, rest, lab):
     put(r, c, "<", LGR); put(r, c + 1, k, LRD); put(r, c + 2, ">", LGR)
     text(r, c + 3, rest, lab)
-for i in range(4):
+for i in range(len(left)):
     entry(9 + i, 3, left[i][0], left[i][1], LGN)
-    entry(9 + i, 21, right[i][0], right[i][1], CYA)
+    if i < len(right):
+        entry(9 + i, 21, right[i][0], right[i][1], CYA)
 
 # the credits
-for r, parts in ((15, [("REWRITTEN BY ", CYA), ("DOTORAN", PUR), (" OF ", CYA), ("FRONTIERS", YEL)]),
-                 (16, [("PORTED BY ", CYA), ("ENLIGHTENER", PUR), (", ", CYA), ("GOLDEN TEMPLE", YEL)])):
+for r, parts in ((16, [("REWRITTEN BY ", CYA), ("DOTORAN", PUR), (" OF ", CYA), ("FRONTIERS", YEL)]),
+                 (17, [("PORTED BY ", CYA), ("ENLIGHTENER", PUR), (", ", CYA), ("GOLDEN TEMPLE", YEL)])):
     n = sum(len(p) for p, _ in parts)
     c = (W - n) // 2
     for p, col in parts:
@@ -96,7 +97,7 @@ def encode(g, width, name, rows):
     open(os.path.join(here, "out", name), "wb").write(B)
     print(name, len(B), "bytes")
 
-ROWS = 17            # rows 0..16: the cursor ends on row 17; the last player and the prompt come under it
+ROWS = 18            # rows 0..17: the cursor ends on row 18; the last player and the prompt come under it
 encode(grid, W, "MENU.P40", ROWS)
 # 80 columns: the same screen 20 columns in, the two rules across the whole width
 OFF, W2 = 20, 80

@@ -169,7 +169,6 @@ show_menu
         jsr api_part            ; part 1, function 2: the box
         lda #4
         ldx #0
-        ldy #0
         jsr api_part            ; part 4, function 0: the last player and the prompt
         lda #5
         sta ST_KEYS
@@ -179,13 +178,12 @@ show_menu
         lda #PF_STAY
         rts
 
-; menu_key: A = a key of the main menu. P plays, Q quits, the rest is part 4's
+; menu_key: A = a key of the main menu. Enter draws it again, P plays, Q quits, the rest is part 4's
 menu_key
         jsr upkey
-        cmp #13                 ; Enter leaves like Q
-        bne _mk0
-        lda #'Q'
-_mk0    cmp #'P'
+        cmp #13                 ; Enter draws the menu again
+        beq show_menu
+        cmp #'P'
         bne _mk1
         lda #2                  ; claim the door: C=1 when another caller has a game running
         jsr api_door
@@ -196,33 +194,31 @@ _mk0    cmp #'P'
         jmp start_game
 _mkb    lda #4                  ; part 4, function 6: "another caller is playing", then the prompt again
         ldx #6
-        ldy #0
         jsr api_part
-        clc
-        lda #PF_STAY
-        rts
+        jmp _mkx
 _mk1    cmp #'Q'
         bne _mk2
+        lda #6                  ; part 6, function 8: the PETSCII board's question (a blank line, centred); A = 1: say it here
+        ldx #8
+        jsr api_part
+        cmp #1
+        bne _mkq
         lda #<s_quit
         ldy #>s_quit
         jsr say_box             ; (lower case for the PETSCII board's upper case set)
-        lda #6
+_mkq    lda #6
         sta ST_KEYS
-        clc
-        lda #PF_STAY
-        rts
+        jmp _mkx
 _mk2    tay
         lda #4
         ldx #2
         jsr api_part
+        cmp #2
+        beq show_menu
         cmp #1
-        bne _mk3
+        bne _mkx
         lda #7                  ; the instructions: a key for each page
         sta ST_KEYS
-        jmp _mkx
-_mk3    cmp #2
-        bne _mkx
-        jmp show_menu
 _mkx    clc
         lda #PF_STAY
         rts

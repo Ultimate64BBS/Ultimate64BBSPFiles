@@ -565,8 +565,8 @@ p_nl    .text CY,"n1", 0
 p_cls   .text 27, "[0m", CY,"f1", CY,"n1", 0
 p_says  .text CY,"c6", "Ryan says, ", CY,"cb", 34, CY,"ca", 0
 p_says2 .text " ", CY,"cd", 0
-p_prompt .text CY,"n1", CY,"cb", "Menu", CY,"c9", ": ", CY,"cf", ">>>--", CY,"ca", "2", CY,"cf", ",", CY,"ce", "U", CY,"cf", ",", CY,"ca", "H", CY,"cf", ",", CY,"ce", "Y", CY,"cf", ",", CY,"ca", "A", CY,"cf", ",", CY,"ce", "P", CY,"cf", ",", CY,"ca", "L", CY,"cf", ","
-         .text CY,"ce", "B", CY,"cf", ",", CY,"ca", "V", CY,"cf", ",", CY,"ce", "S", CY,"cf", ",", CY,"ca", "I", CY,"cf", ",", CY,"cd", "Q", CY,"cf", ",", CY,"cb", "?", CY,"cf", "=", CY,"cb", "Menu", CY,"cf", "--> ", 0
+p_prompt .text CY,"n1", CY,"cb", "Menu", CY,"c9", ": ", CY,"cf", ">>>--", CY,"ca", "2", CY,"cf", ",", CY,"ca", "H", CY,"cf", ",", CY,"ce", "Y", CY,"cf", ",", CY,"ca", "A", CY,"cf", ",", CY,"ce", "P", CY,"cf", ",", CY,"ca", "L", CY,"cf", ","
+         .text CY,"ce", "B", CY,"cf", ",", CY,"ce", "S", CY,"cf", ",", CY,"ca", "I", CY,"cf", ",", CY,"cd", "Q", CY,"cf", ",", CY,"cb", "?", CY,"cf", "=", CY,"cb", "Menu", CY,"cf", "--> ", 0
 p_lp    .text "      ", CY,"c6", "The Last Player Was", CY,"c9", ": ", CY,"ca", 0
 p_more  .text CY,"n1", CY,"c6", "More: ", CY,"ca", "any key", CY,"c6", ", ", CY,"cd", "Q", CY,"c6", " quits ", 0
 p_hofs  .text "Here are the ", CY,"cf", "High Scores", 0

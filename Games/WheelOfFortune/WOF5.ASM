@@ -324,7 +324,7 @@ pet_menu
         lda #0
         sta ST_OX
         jsr pm_pad
-        lda #3                  ; who played last, in the middle of row 18
+        lda #3                  ; who played last, in the middle of row 19
         jsr get_rec
         lda SC_STORE
         beq _pm0
@@ -352,7 +352,7 @@ _pm4    lsr
         pha
         lda PTR+1
         pha
-        lda #18
+        lda #19
         jsr pg_at
         lda #<pm_lp
         ldy #>pm_lp
@@ -392,7 +392,7 @@ pg_none .text "No One", 0
 pm_name .text "MENU", 0
 pm_nl   .text CY,"n1",CY,"n1",0
 pm_lp   .text CY,"cb","last player: ",CY,"cf",0
-pm_pr   .text CY,"ce","[",CY,"ca","menu",CY,"ce","] ",CY,"cf","p,q,h,y,a,l,b,s,i,?-> ",0
+pm_pr   .text CY,"ce","[",CY,"ca","menu",CY,"ce","] ",CY,"cf","2,p,q,h,y,a,l,b,s,i,?-> ",0
 
 ; pet_hof: the high scores on the PETSCII board (part 7 hands them here): the records 5..10 of the store, a key goes back to the menu
 ST_LC   = ST+246
