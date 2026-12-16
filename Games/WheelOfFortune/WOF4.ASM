@@ -193,14 +193,7 @@ _k8     cpx #6
         bne _kr
         lda #0
         sta ST_DOC
-        lda ST_BRD              ; (f_docs clears the screen itself on the PETSCII board)
-        cmp #2
-        beq _k8b
-        lda #<p_cls
-        ldy #>p_cls
-        jsr o_s
-        jsr o_flush
-_k8b    jmp f_docs
+        jmp f_docs              ; (f_docs clears the screen for each page)
 _kr     clc                     ; ? and / draw the menu again
         lda #2
         rts
@@ -476,7 +469,12 @@ _dpc    jsr o_flush
         lda #<pcl
         ldy #>pcl
         jsr api_print           ; a clean page in the mixed case set
-_d00    ldx #0
+        jmp _d0c
+_d00    lda #<p_cls             ; ANSI: a clean screen for each page
+        ldy #>p_cls
+        jsr o_s
+        jsr o_flush
+_d0c    ldx #0
 _d0     lda s_docs,x
         sta PF_SCRATCH,x
         beq _d1
