@@ -33,10 +33,12 @@ tcol    = PF_STATE+20           ; (ANSI drawing only)
 akey    = PF_STATE+21           ; the arrow being handled (cnt is used by the drawing)
 first   = PF_STATE+22           ; 1 until the first reveal of a board: that square is never a mine
 term    = PF_STATE+23           ; 0 ANSI, 1 PETSCII 40 columns, 2 PETSCII 80 columns (the board stands 20 columns in)
-M_MINE  = PF_STATE+24           ; three bit maps of 570 squares (72 bytes each)
-M_REV   = M_MINE+72
+hgt     = PF_STATE+24           ; the rows of the board: 15 (ANSI), 20 (PETSCII)
+dirm    = PF_STATE+25           ; (PETSCII) the dirty rows 16-19
+M_MINE  = PF_STATE+26           ; ANSI: three bit maps of 570 squares (72 bytes each). PETSCII: 760 squares (95 bytes), a mine map and a revealed map
+M_REV   = M_MINE+72             ; (PETSCII: M_REV+23, see rvo; there are no flags, so M_FLG is not used and the maps may overlap it)
 M_FLG   = M_REV+72
-DRAW    = PF_STATE+$F0          ; 16 bytes: one square's string
+DRAW    = PF_STATE+$F3          ; 13 bytes: one square's string
 
 ; the PETSCII screen (MINES1.asm draws it): the ANSI temporaries bi, tcol and esc are free in PETSCII mode
 dirl    = bi                    ; the rows (0-14) the next repaint draws: bit 0-7 in dirl, 8-14 in dirh

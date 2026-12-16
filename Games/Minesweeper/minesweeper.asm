@@ -30,7 +30,12 @@ _pet    inc term                ; PETSCII: 1 for 40 columns, 2 for 80 or more
         cpx #80
         bcc _ansi
         inc term
-_ansi   lda #1
+_ansi   ldx #15                 ; the rows: 15 for ANSI, 20 for PETSCII
+        lda term
+        beq _hs
+        ldx #20
+_hs     stx hgt
+        lda #1
         jsr api_mode
         lda #10
         sta mines
@@ -48,6 +53,7 @@ pf_input:
         beq _x
         lda dirl
         ora dirh
+        ora dirm
         beq _y
         ldx #2
         jsr pet_fn
@@ -149,7 +155,10 @@ _mg
         bcs pf_in2._stay
 
 do_flag:
-        lda cx
+        lda term
+        beq _f
+        jmp top                 ; (PETSCII: no flags)
+_f      lda cx
         ldy cy
         jsr is_rev
         bne _t
@@ -159,17 +168,23 @@ do_flag:
 _t      jmp top
 
 do_help:
-        lda #PH_ANY
+        lda term
+        beq _h
+        lda #PF_STAY
+        rts
+_h      lda #PH_ANY
         sta phase
-        ldx #11
-        lda #<s_help
-        ldy #>s_help
-        jsr say
+        ldx #11                 ; (the help text is in part 1: PETSCII has no help key)
+        jsr pet_fn
         lda #PF_STAY
         rts
 
 do_lb:
-        lda #PH_ANY
+        lda term
+        beq _l
+        lda #PF_STAY
+        rts
+_l      lda #PH_ANY
         sta phase
         jsr show_lb
         ldx #8                  ; (PETSCII: the leaderboard has its own "press a key" line)
@@ -242,14 +257,15 @@ do_arrow:
         bne _d
         dec cy
         bpl _m
-        lda #HEIGHT-1
-        sta cy
+        ldx hgt
+        dex
+        stx cy
         bne _m
 _d      cmp #2
         bne _r
         inc cy
         lda cy
-        cmp #HEIGHT
+        cmp hgt
         bcc _m
         lda #0
         sta cy
@@ -331,11 +347,12 @@ _ask    jmp ask_again
 
 ; --- the top of the door's play loop: win check, then the cursor
 top:    jsr popcnt
-        lda #<570
+        ldy term
+        lda tot_l,y
         sec
         sbc $F7
         sta $F7
-        lda #>570
+        lda tot_h,y
         sbc $F8
         bne _go
         lda mines
@@ -393,8 +410,12 @@ ask_again:
 popcnt: lda #0
         sta $F7
         sta $F8
-        ldy #71
-_b      lda M_REV,y
+        ldy term
+        lda rvo,y
+        sta $F9                 ; the first byte of the revealed map (PETSCII: 23 on)
+        lda rvn,y
+        tax                     ; the last one
+_b      lda M_REV,x
         beq _n
 _c      lsr a
         bcc _d
@@ -403,10 +424,14 @@ _c      lsr a
         inc $F8
 _d      cmp #0
         bne _c
-_n      dey
-        cpy #$FF
-        bne _b
-        rts
+_n      cpx $F9
+        beq _e
+        dex
+        jmp _b
+_e      rts
+rvn     .byte 71, 117, 117
+tot_l   .byte <570, <760, <760
+tot_h   .byte >570, >760, >760
 
 new_game:
         ldx #0
@@ -431,9 +456,9 @@ _x1     cmp #WIDTH
         bcs _x1
 _xd     sta ax
         jsr api_rand
-_y1     cmp #HEIGHT
+_y1     cmp hgt
         bcc _yd
-        sbc #HEIGHT
+        sbc hgt
         bcs _y1
 _yd     sta ay
         lda ax
@@ -506,7 +531,7 @@ _col    jsr glyph
         jsr api_mci
         inc ay
         lda ay
-        cmp #HEIGHT
+        cmp hgt
         bne _row
         jsr upd_moves
         jmp upd_mines
@@ -557,9 +582,15 @@ mark_row:
         ora dirl
         sta dirl
         rts
-_h      lda bits-8,x
+_h      cpx #16
+        bcs _m
+        lda bits-8,x
         ora dirh
         sta dirh
+        rts
+_m      lda bits-16,x
+        ora dirm
+        sta dirm
         rts
 
 ; --- drawing
@@ -672,8 +703,9 @@ show_mines:                     ; A = colour: every mine as a *
 _sc     stx showm
         lda #$FF
         sta dirl
-        lda #$7F
         sta dirh
+        lda #$0F
+        sta dirm
         rts
 _sa     sta dcol
         lda #'*'
@@ -693,7 +725,7 @@ _n      inc ax
         bne _x
         inc ay
         lda ay
-        cmp #HEIGHT
+        cmp hgt
         bne _y
         rts
 
@@ -725,7 +757,7 @@ _mn     inc ax
         bne _mx
         inc ay
         lda ay
-        cmp #HEIGHT
+        cmp hgt
         bne _my
         rts
 
@@ -846,7 +878,7 @@ _n      inc ax
         bne _rx
         inc ay
         lda ay
-        cmp #HEIGHT
+        cmp hgt
         bne _ry
         rts
 
@@ -1005,18 +1037,5 @@ s_lw3    .text 25, "ca in ", 25, "cf", 0
 s_lw4    .text 25, "ca moves.", 25, "n2", 0
 s_wins   .text 25, "caWins: ", 25, "cf", 0
 s_booms  .text 25, "caMines hit: ", 25, "cf", 0
-s_help   .text 25, "f1", 25, "cf                               Minesweeper Help", 25, "n2"
-        .text 25, "cbObjective: ", 25, "caClear the minefield without detonating any mines.", 25, "n2"
-        .text 25, "cbControls:", 25, "n2"
-        .text 25, "cfARROW KEYS", 25, "c6=", 25, "ceMove Cursor ", 25, "cfSPACE", 25, "c6=", 25, "ceReveal", 25, "c6 "
-        .text 25, "cfF", 25, "c6=", 25, "ceFlag/Unflag ", 25, "cfL", 25, "c6=", 25, "ceLeaderBoard ", 25, "cfH", 25, "c6=", 25, "ceHelp "
-        .text 25, "cfQ", 25, "c6=", 25, "ceQuit", 25, "n2"
-        .text 25, "cbGameplay:", 25, "n2"
-        .text 25, "c7When you reveal a square, it will either be empty (no adjacent mines),", 25, "n1"
-        .text "contain a number (indicating how many adjacent mines there are), or", 25, "n1"
-        .text "be a mine (which ends the game).", 25, "n2"
-        .text 25, "c27If you reveal an empty square, all adjacent empty squares will also be", 25, "n1"
-        .text "revealed automatically, along with any numbered squares bordering them.", 25, "n2"
-        .text 25, "cePress any key to return to the game.", 0
 mkey    .text "WSDAIMKJ"
 mmov    .byte 1, 2, 3, 4, 1, 2, 3, 4

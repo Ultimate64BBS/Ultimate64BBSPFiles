@@ -123,21 +123,36 @@ f_paint lda #<c_cls
         jsr api_show
         lda #$FF
         sta dirl
-        lda #$7F
         sta dirh
+        lda #$0F
+        sta dirm
         jsr f_flush
         ; (the counters follow)
 ; --- 3 the counters
-f_count lda #15+7
-        ldy #5
+f_count lda #20
+        ldy #3
         jsr cf
+        lda moves+1
+        bne _m1
         lda moves
+        cmp #10
+        bcs _m1
+        lda #<c_zero            ; (two digits at least: 00)
+        ldy #>c_zero
+        jsr api_print
+_m1     lda moves
         ldy moves+1
         jsr api_num
-        lda #36
+        lda #30
         ldy #3
         jsr cf
         lda mines
+        cmp #10
+        bcs _m2
+        lda #<c_zero
+        ldy #>c_zero
+        jsr api_print
+_m2     lda mines
         ldy #0
         jsr api_num
         clc
@@ -153,7 +168,7 @@ cf      pha
         lda #0
         jsr bat
         ldx bix
-        lda #$9E
+        lda #$9F                ; cyan
         sta PF_SCRATCH,x
         inx
         ldy ay
@@ -180,8 +195,13 @@ _row    ldx ay
         lda bits,x
         and dirl
         jmp _t
-_hi     lda bits-8,x
+_hi     cpx #16
+        bcs _hm
+        lda bits-8,x
         and dirh
+        jmp _t
+_hm     lda bits-16,x
+        and dirm
 _t      beq _nx
         lda #0
         sta bix
@@ -200,14 +220,14 @@ _col    jsr glyph_p
         jsr pout
 _nx     inc ay
         lda ay
-        cmp #HEIGHT
+        cmp hgt
         bne _row
         lda #0
         sta dirl
         sta dirh
+        sta dirm
         sta bix
-        lda #18                 ; the cursor waits on the empty row under the frame
-        tax
+        lda #24                 ; the cursor waits on the empty row under the help
         ldx #0
         jsr bat
         jsr pout
@@ -242,9 +262,9 @@ _blank  lda #$05
         ldx #' '
         ldy #0
         beq _set
-_hid    lda #$98                ; hidden: a grey block
-        ldx #' '
-        ldy #1
+_hid    lda #$9F                ; hidden: a cyan quarter block (upper left)
+        ldx #$BE
+        ldy #0
 _set    sta dcol
         stx dsym
         sty akey
@@ -260,16 +280,21 @@ _set    sta dcol
         sta dsym
         lda #0
         sta akey
-_nm     lda ax                  ; the cursor: a yellow reverse over what is there
+_nm     lda ax                  ; the cursor: a white block (the reverse of a square that is there)
         cmp cx
         bne _out
         lda ay
         cmp cy
         bne _out
-        lda #$9E
+        lda #$05
         sta dcol
         lda #1
         sta akey
+        lda dsym
+        cmp #$BE
+        bne _out
+        lda #' '
+        sta dsym
 _out    ldx bix
         lda dcol
         sta PF_SCRATCH,x
@@ -305,12 +330,9 @@ f_again lda #<m_again
 f_leave lda #<c_leave
         ldy #>c_leave
         jmp api_print
-f_help  lda #<c_cls
-        ldy #>c_cls
-        jsr api_print
-        lda #<m_help
-        ldy #>m_help
-        jmp pmsg
+f_help  lda #<s_help            ; (ANSI callers only: the text is here to keep the main part small)
+        ldy #>s_help
+        jmp api_mci
 
 ; --- 13 the leaderboard
 f_lb    lda #<c_cls
@@ -331,14 +353,20 @@ f_lb    lda #<c_cls
 _have   lda #<m_lw1
         ldy #>m_lw1
         jsr pmsg
-        ldx #0                  ; the handle in capitals (the upper case set shows $41-$5A)
+        ldx #0                  ; the handle in the codes of the lower case set
 _h      lda LB1+4,x
         beq _hd
-        cmp #'a'
+        cmp #'A'
+        bcc _hs
+        cmp #'Z'+1
+        bcs _lo
+        ora #$80                ; A-Z: the codes $C1-$DA are the capitals of the lower case set
+        bne _hs
+_lo     cmp #'a'
         bcc _hs
         cmp #'z'+1
         bcs _hs
-        and #$DF
+        and #$DF                ; a-z: $41-$5A
 _hs     sta PF_SCRATCH,x
         inx
         cpx #27
@@ -399,69 +427,58 @@ pmh     .byte 0
 
         .include "MSBITS.INC"
 
-c_cls    .byte $93, $8E, 0
+c_cls    .byte $93, $0E, 0
 c_leave  .byte $05, $0E, $0D, 0
+c_zero   .text "0", 0
 s_name   .text "MINES", 0
 
 ; the messages: a row, the text with its colour codes ($96 light red, $9A light blue, $9E yellow, $99 light green, $9F cyan, $1E green,
-; $05 white, $9B light grey), a zero; the list ends with a zero row. At most 40 characters a line.
-m_boom   .byte 21, $96
-         .text "BOOM! ", $9A, "YOUR BODY PARTS ARE EVERYWHERE.", 0, 0
-m_win    .byte 21, $9A
-         .text "CONGRATULATIONS!", 0
-         .byte 22, $99
-         .text "YOU CLEARED THE MINEFIELD!", 0, 0
-m_quit   .byte 21, $9A
-         .text "ARE YOU SURE YOU WISH TO QUIT YOU", 0
-         .byte 22
-         .text "YELLOW BELLIED COWARD? ", $9E, "(Y/N)", 0, 0
-m_again  .byte 23, $9E
-         .text " PLAY AGAIN? (Y/N)?", 0, 0
+; $05 white, $9B light grey), a zero; the list ends with a zero row. At most 40 characters a line. The lower case set ($0E) is on: the text is
+; mixed case (the encoding "petl": a to z are the codes $41-$5A, A to Z $C1-$DA). Row 23 is the help line: a message there is padded to 40
+; characters, so none of the help is left standing.
+        .enc "petl"
+        .cdef $20, $40, $20
+        .cdef $5B, $60, $5B
+        .cdef "az", $41
+        .cdef "AZ", $C1
+m_boom   .byte 23, $96
+         .text "BOOM! ", $9A, "Your body parts are everywhere.   ", 0, 0
+m_win    .byte 23, $9A
+         .text "Congratulations! ", $99, "Minefield cleared!     ", 0, 0
+m_quit   .byte 23, $9A
+         .text "Are you sure you wish to quit you       ", 0
+         .byte 24
+         .text "yellow bellied coward? ", $9E, "(Y/N)", 0, 0
+m_again  .byte 24, $9E
+         .text " Play again? (Y/N)?", 0, 0
 m_any    .byte 22, $9E
-         .text "PRESS ANY KEY TO RETURN TO THE GAME.", 0, 0
+         .text "Press any key to return to the game.", 0, 0
 m_lbt    .byte 1, $9E
-         .text "     MINESWEEPER LEADERBOARD", 0, 0
+         .text "     Minesweeper Leaderboard", 0, 0
 m_none   .byte 3, $99
-         .text "NOBODY HAS CLEARED THE MINEFIELD YET.", 0, 0
+         .text "Nobody has cleared the minefield yet.", 0, 0
 m_lw1    .byte 3, $99
-         .text "LAST WINNER: ", $9E, 0, 0
+         .text "Last winner: ", $9E, 0, 0
 m_lw2    .byte 4, $99
-         .text "CLEARED MINE LEVEL ", $9E, 0, 0
-m_lw3    .text $99, " IN ", $9E, 0
-m_lw4    .text $99, " MOVES.", 0
+         .text "Cleared mine level ", $9E, 0, 0
+m_lw3    .text $99, " in ", $9E, 0
+m_lw4    .text $99, " moves.", 0
 m_wins   .byte 6, $99
-         .text "WINS: ", $9E, 0, 0
+         .text "Wins: ", $9E, 0, 0
 m_booms  .byte 7, $99
-         .text "MINES HIT: ", $9E, 0, 0
-m_help   .byte 1, $9E
-         .text "         MINESWEEPER HELP", 0
-         .byte 3, $9A
-         .text "OBJECTIVE: ", $99, "CLEAR THE MINEFIELD", 0
-         .byte 4, $99
-         .text "WITHOUT DETONATING ANY MINES.", 0
-         .byte 6, $9A
-         .text "CONTROLS:", 0
-         .byte 7, $9E
-         .text "CURSOR KEYS", $05, " OR ", $9E, "WASD", $05, " OR ", $9E, "IJKM", $05, " MOVE", 0
-         .byte 8, $9E
-         .text "SPACE", $05, " OR ", $9E, "RETURN", $05, " REVEAL", 0
-         .byte 9, $9E
-         .text "F", $05, " FLAG   ", $9E, "L", $05, " LEADERBOARD", 0
-         .byte 10, $9E
-         .text "H", $05, " HELP   ", $9E, "Q", $05, " QUIT", 0
-         .byte 12, $9A
-         .text "GAMEPLAY:", 0
-         .byte 13, $9B
-         .text "A REVEALED SQUARE IS EMPTY (NO MINE", 0
-         .byte 14
-         .text "NEXT TO IT), A NUMBER (HOW MANY MINES", 0
-         .byte 15
-         .text "TOUCH IT) OR A MINE: THE GAME ENDS.", 0
-         .byte 17
-         .text "AN EMPTY SQUARE OPENS ALL THE EMPTY", 0
-         .byte 18
-         .text "SQUARES NEXT TO IT, AND THE NUMBERS", 0
-         .byte 19
-         .text "BORDERING THEM.", 0
-         .byte 22, $9E
-         .text "PRESS ANY KEY TO RETURN TO THE GAME.", 0, 0
+         .text "Mines hit: ", $9E, 0, 0
+        .enc "none"
+
+s_help   .text 25, "f1", 25, "cf                               Minesweeper Help", 25, "n2"
+        .text 25, "cbObjective: ", 25, "caClear the minefield without detonating any mines.", 25, "n2"
+        .text 25, "cbControls:", 25, "n2"
+        .text 25, "cfARROW KEYS", 25, "c6=", 25, "ceMove Cursor ", 25, "cfSPACE", 25, "c6=", 25, "ceReveal", 25, "c6 "
+        .text 25, "cfF", 25, "c6=", 25, "ceFlag/Unflag ", 25, "cfL", 25, "c6=", 25, "ceLeaderBoard ", 25, "cfH", 25, "c6=", 25, "ceHelp "
+        .text 25, "cfQ", 25, "c6=", 25, "ceQuit", 25, "n2"
+        .text 25, "cbGameplay:", 25, "n2"
+        .text 25, "c7When you reveal a square, it will either be empty (no adjacent mines),", 25, "n1"
+        .text "contain a number (indicating how many adjacent mines there are), or", 25, "n1"
+        .text "be a mine (which ends the game).", 25, "n2"
+        .text 25, "c27If you reveal an empty square, all adjacent empty squares will also be", 25, "n1"
+        .text "revealed automatically, along with any numbered squares bordering them.", 25, "n2"
+        .text 25, "cePress any key to return to the game.", 0

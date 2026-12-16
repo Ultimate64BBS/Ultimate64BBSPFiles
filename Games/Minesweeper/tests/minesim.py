@@ -80,6 +80,8 @@ SCREENS = {40: open(os.path.join(MINES, "out", "MINES.P40"), "rb").read(),
            80: open(os.path.join(MINES, "out", "MINES.P80"), "rb").read()}
 
 LGR, MGR, YEL, LRD, LGN, LBL, GRN, WHI = 0x9B, 0x98, 0x9E, 0x96, 0x99, 0x9A, 0x1E, 0x05
+CYA = 0x9F
+HP = 20                 # the rows of the PETSCII board
 
 
 class Pet:
@@ -132,6 +134,14 @@ class Pet:
 
     def row(self, r, a=0, b=None):
         return "".join(chr(x[0]) for x in self.cells[r][a:b])
+
+    def lrow(self, r, a=0, b=None):
+        """the same row in the lower case set: $41-$5A are the small letters, $C1-$DA the capitals"""
+        out = ""
+        for x in self.cells[r][a:b]:
+            c = x[0]
+            out += chr(c + 32) if 0x41 <= c <= 0x5A else chr(c - 0x80) if 0xC1 <= c <= 0xDA else chr(c)
+        return out
 
 
 class Board:
@@ -329,7 +339,8 @@ class Board:
 
     def _bit(self, mp, x, y):
         i = y * W + x
-        return self.L[mp] + (i >> 3), 1 << (i & 7)
+        base = self.L[mp] + (23 if mp == "M_REV" and self.byte("term") else 0)    # (PETSCII: the revealed map is 23 bytes on)
+        return base + (i >> 3), 1 << (i & 7)
 
     def get(self, mp, x, y):
         addr, bit = self._bit(mp, x, y)
@@ -343,9 +354,8 @@ class Board:
         """Set the squares: mines, revealed and flagged. Everything else is hidden and safe. A board set by hand is a game
         in progress (the first reveal is no longer protected) unless first=True."""
         self.setb("first", 1 if first else 0)
-        for mp in ("M_MINE", "M_REV", "M_FLG"):
-            for i in range(72):
-                self.mem[self.L[mp] + i] = 0
+        for i in range(216):
+            self.mem[self.L["M_MINE"] + i] = 0
         for x, y in mines:
             self.put("M_MINE", x, y)
         for x, y in revealed:
@@ -354,10 +364,10 @@ class Board:
             self.put("M_FLG", x, y)
 
     def mine_count(self):
-        return sum(self.get("M_MINE", x, y) for y in range(H) for x in range(W))
+        return sum(self.get("M_MINE", x, y) for y in range(self.byte("hgt")) for x in range(W))
 
     def revealed_count(self):
-        return sum(self.get("M_REV", x, y) for y in range(H) for x in range(W))
+        return sum(self.get("M_REV", x, y) for y in range(self.byte("hgt")) for x in range(W))
 
     def place_cursor(self, x, y):
         self.setb("cx", x)
@@ -713,15 +723,21 @@ class Petscii(unittest.TestCase):
     def test_the_start_paints_the_screen(self):
         b = self.pet()
         self.assertEqual(b.byte("term"), 1)
+        self.assertEqual(b.byte("hgt"), HP)
         self.assertEqual(b.byte("phase"), PH_PLAY)
-        self.assertEqual(b.scr.row(0, 1, 13), "MINESWEEPER!")
+        self.assertEqual(b.scr.lrow(0, 0, 12), "Minesweeper!")
+        self.assertEqual(b.scr.lrow(0, 13, 19), "Moves:")
+        self.assertEqual(b.scr.lrow(0, 23, 29), "Mines:")
         self.assertEqual(b.scr.cells[1][0][0], 0xB0)
-        self.assertEqual(b.scr.cells[17][39][0], 0xBD)
-        self.assertEqual(self.sq(b, 5, 5), (0x20, MGR, True), "a hidden square: a grey block")
-        self.assertEqual(self.sq(b, 0, 0), (0x20, YEL, True), "the cursor: yellow reverse")
-        self.assertEqual(b.scr.row(0, 22, 23), "0", "the moves")
-        self.assertEqual(b.scr.row(0, 36, 38), "10", "the mines")
-        self.assertEqual(b.scr.lower, 0x8E, "the upper case set")
+        self.assertEqual(b.scr.cells[HP + 2][39][0], 0xBD)
+        self.assertEqual(b.scr.cells[1][5], (0x60, LGN, False), "the frame is light green")
+        self.assertEqual(self.sq(b, 5, 5), (0xBE, CYA, False), "a hidden square: a cyan quarter block")
+        self.assertEqual(self.sq(b, 37, HP - 1), (0xBE, CYA, False), "38 by 20 squares")
+        self.assertEqual(self.sq(b, 0, 0), (0x20, WHI, True), "the cursor: a white block")
+        self.assertEqual(b.scr.row(0, 20, 22), "00", "the moves")
+        self.assertEqual(b.scr.row(0, 30, 32), "10", "the mines")
+        self.assertEqual(b.scr.lrow(HP + 3, 0, 40), "ARROW KEYS=Move Cursor SPC=Reveal Q=Quit", "the keys")
+        self.assertEqual(b.scr.lower, 0x0E, "the lower case set")
 
     def test_nothing_forbidden_is_sent(self):
         b = self.pet()
@@ -734,20 +750,23 @@ class Petscii(unittest.TestCase):
         b = self.pet()
         b.key(0x1D)
         self.assertEqual((b.byte("cx"), b.byte("cy")), (1, 0))
-        self.assertEqual(self.sq(b, 0, 0), (0x20, MGR, True))
-        self.assertEqual(self.sq(b, 1, 0), (0x20, YEL, True))
+        self.assertEqual(self.sq(b, 0, 0), (0xBE, CYA, False))
+        self.assertEqual(self.sq(b, 1, 0), (0x20, WHI, True))
         b.key(0x11)
         self.assertEqual((b.byte("cx"), b.byte("cy")), (1, 1))
         b.key(0x91)
         b.key(0x91)
-        self.assertEqual(b.byte("cy"), H - 1, "wraps at the top")
+        self.assertEqual(b.byte("cy"), HP - 1, "wraps at the top")
+        self.assertEqual(self.sq(b, 1, HP - 1), (0x20, WHI, True), "the cursor on the last row")
         b.key(0x9D)
         b.key(0x9D)
         self.assertEqual(b.byte("cx"), W - 1, "wraps at the left")
+        b.key(0x11)
+        self.assertEqual(b.byte("cy"), 0, "wraps at the bottom")
 
     def test_wasd_ijkm_and_the_shifted_letters(self):
         b = self.pet()
-        for k, want in (("d", (1, 0)), (0x44, (2, 0)), (0xC4, (3, 0)), ("a", (2, 0)), (0x57, (2, H - 1)), ("s", (2, 0)),
+        for k, want in (("d", (1, 0)), (0x44, (2, 0)), (0xC4, (3, 0)), ("a", (2, 0)), (0x57, (2, HP - 1)), ("s", (2, 0)),
                         ("k", (3, 0)), ("m", (3, 1)), ("j", (2, 1)), ("i", (2, 0)), (0xCD, (2, 1)), (0xD7, (2, 0))):
             b.key(k)
             self.assertEqual((b.byte("cx"), b.byte("cy")), want, hex(k) if isinstance(k, int) else k)
@@ -759,35 +778,52 @@ class Petscii(unittest.TestCase):
         b.place_cursor(4, 4)
         b.key(13)
         self.assertEqual(b.revealed_count(), 1)
-        self.assertEqual(self.sq(b, 4, 4), (ord("1"), YEL, True), "the cursor is still on it: yellow reverse")
+        self.assertEqual(self.sq(b, 4, 4), (ord("1"), WHI, True), "the cursor is still on it: a white block")
         b.key(0x1D)
         self.assertEqual(self.sq(b, 4, 4), (ord("1"), self.CTAB[1], False))
-        self.assertEqual(b.scr.row(0, 22, 23), "1", "the moves counter")
+        self.assertEqual(b.scr.row(0, 20, 22), "01", "the moves counter")
 
-    def test_a_flag_is_a_light_red_F(self):
+    def test_a_square_on_the_last_rows_is_revealed_in_its_own_map(self):
+        b = self.pet()
+        b.layout(mines=[(5, HP - 2), (30, HP - 1)])
+        self.repaint(b)
+        b.place_cursor(6, HP - 1)
+        b.key(" ")
+        self.assertEqual(b.revealed_count(), 1)
+        self.assertEqual(self.sq(b, 6, HP - 1)[0], ord("1"))
+        self.assertEqual(b.mine_count(), 2)
+        self.assertFalse(b.get("M_MINE", 6, HP - 1))
+
+    def test_f_h_and_l_do_nothing(self):
         b = self.pet()
         b.layout(mines=[(5, 5)])
         self.repaint(b)
         b.place_cursor(2, 2)
-        b.key("f")
+        before = [row[:] for row in b.scr.cells]
+        for k in "fhl":
+            self.assertEqual(b.key(k), STAY)
+            self.assertEqual(b.byte("phase"), PH_PLAY)
         b.key(0x1D)
-        self.assertEqual(self.sq(b, 2, 2), (ord("F"), LRD, False))
+        self.assertEqual(self.sq(b, 2, 2), (0xBE, CYA, False), "no flag")
+        self.assertEqual(b.revealed_count(), 0)
+        self.assertEqual(b.scr.lrow(HP + 3, 0, 10), "ARROW KEYS", "no help screen")
 
     def test_a_flood_fill_draws_each_row_once_and_fits_the_calls(self):
         b = self.pet()
-        b.layout(mines=[(10, y) for y in range(H)])        # a wall of mines: the right side stays hidden, so the game is not won
+        b.layout(mines=[(10, y) for y in range(HP)])       # a wall of mines: the right side stays hidden, so the game is not won
         self.repaint(b)
         b.place_cursor(0, 0)
         b.out = []
         b.chunks = []
         b.key(" ")
-        self.assertEqual(b.revealed_count(), 10 * H)
+        self.assertEqual(b.revealed_count(), 10 * HP)
         self.assertEqual(self.sq(b, 5, 7)[0], 0x20)
         self.assertFalse(self.sq(b, 5, 7)[2], "an empty square is not reverse")
         self.assertEqual(self.sq(b, 9, 7)[0], ord("3"), "next to the wall")
-        self.assertEqual(self.sq(b, 15, 7), (0x20, MGR, True), "the far side stays hidden")
+        self.assertEqual(self.sq(b, 15, 7), (0xBE, CYA, False), "the far side stays hidden")
+        self.assertEqual(self.sq(b, 5, 19)[0], 0x20, "the last row is drawn too")
         rows = [c for c in b.chunks if len(c) > 100]
-        self.assertEqual(len(rows), H, "one string for each row, not one for each square")
+        self.assertEqual(len(rows), HP, "one string for each row, not one for each square")
         self.assertTrue(all(len(c) <= 253 for c in b.chunks))
 
     def test_a_mine_ends_the_game_and_shows_all_of_them(self):
@@ -797,72 +833,69 @@ class Petscii(unittest.TestCase):
         b.place_cursor(5, 5)
         b.key(" ")
         self.assertEqual(b.byte("phase"), PH_AGAIN)
-        self.assertEqual(self.sq(b, 5, 5)[:2], (ord("*"), YEL), "the cursor is on this mine")
+        self.assertEqual(self.sq(b, 5, 5)[:2], (ord("*"), WHI), "the cursor is on this mine")
         self.assertEqual(self.sq(b, 9, 9)[:3], (ord("*"), LRD, False))
-        self.assertIn("BOOM!", b.scr.row(21))
-        self.assertIn("PLAY AGAIN", b.scr.row(23))
+        self.assertIn("BOOM!", b.scr.lrow(HP + 3))
+        self.assertIn("Play again", b.scr.lrow(HP + 4))
         self.assertEqual(b.key("n"), LEAVE)
         self.assertIn(0x0E, b"".join(b.out), "the lower case set is back")
 
     def test_a_win_shows_the_mines_green_and_saves_the_winner(self):
         b = self.pet()
-        sq = [(x, y) for y in range(H) for x in range(W)]
+        sq = [(x, y) for y in range(HP) for x in range(W)]
         mines = [(0, 0)]
-        b.layout(mines=mines, revealed=[p for p in sq if p not in mines and p != (37, 14)])
+        b.layout(mines=mines, revealed=[p for p in sq if p not in mines and p != (37, HP - 1)])
         self.repaint(b)
-        b.place_cursor(37, 14)
+        b.place_cursor(37, HP - 1)
         b.key(" ")
-        self.assertIn("CONGRATULATIONS!", b.scr.row(21))
-        self.assertEqual(self.sq(b, 0, 0)[:3], (ord("*"), LGN if False else GRN, False))
+        self.assertIn("Congratulations!", b.scr.lrow(HP + 3))
+        self.assertIn("Minefield cleared!", b.scr.lrow(HP + 3))
+        self.assertEqual(self.sq(b, 0, 0)[:3], (ord("*"), GRN, False))
         self.assertIn(0, b.store, "the winner is saved")
 
     def test_quit_asks_and_no_goes_back_to_the_board(self):
         b = self.pet()
         b.key("q")
         self.assertEqual(b.byte("phase"), PH_QUIT)
-        self.assertIn("WISH TO QUIT YOU", b.scr.row(21))
-        self.assertIn("YELLOW BELLIED COWARD", b.scr.row(22))
+        self.assertIn("Are you sure you wish to quit you", b.scr.lrow(HP + 3))
+        self.assertIn("yellow bellied coward", b.scr.lrow(HP + 4))
+        self.assertEqual(b.scr.bad, [])
         b.key("n")
         self.assertEqual(b.byte("phase"), PH_PLAY)
-        self.assertEqual(b.scr.row(21).strip(), "", "the question is gone")
-        self.assertEqual(self.sq(b, 0, 0), (0x20, YEL, True))
-
-    def test_help_and_the_leaderboard_return_to_the_board(self):
-        b = self.pet()
-        b.key("h")
-        self.assertEqual(b.byte("phase"), PH_ANY)
-        self.assertIn("MINESWEEPER HELP", b.scr.row(1))
-        self.assertIn("PRESS ANY KEY", b.scr.row(22))
-        b.key(" ")
-        self.assertEqual(b.byte("phase"), PH_PLAY)
-        self.assertEqual(self.sq(b, 7, 7), (0x20, MGR, True))
-        b.key("l")
-        self.assertIn("NOBODY HAS CLEARED", b.scr.row(3))
-        b.store[0] = bytes([1, 30, 12, 0]) + b"tester\0" + bytes(20)
-        b.store[1] = bytes([1, 4, 0]) + bytes(29)
-        b.store[2] = bytes([1, 2, 0]) + bytes(29)
-        b.key(" ")
-        b.key("l")
-        self.assertIn("LAST WINNER: TESTER", b.scr.row(3))
-        self.assertIn("LEVEL 30 IN 12 MOVES", b.scr.row(4))
-        self.assertIn("WINS: 4", b.scr.row(6))
-        self.assertIn("MINES HIT: 2", b.scr.row(7))
+        self.assertEqual(b.scr.lrow(HP + 4).strip(), "", "the question is gone")
+        self.assertEqual(b.scr.lrow(HP + 3, 0, 40), "ARROW KEYS=Move Cursor SPC=Reveal Q=Quit", "the keys are back")
+        self.assertEqual(self.sq(b, 0, 0), (0x20, WHI, True))
 
     def test_leaving_shows_the_leaderboard_without_the_press_a_key_line(self):
         b = self.pet()
         b.key("q")
         self.assertEqual(b.key("y"), LEAVE)
-        self.assertIn("LEADERBOARD", b.scr.row(1))
-        self.assertNotIn("PRESS ANY KEY", b.scr.row(22))
+        self.assertIn("Minesweeper Leaderboard", b.scr.lrow(1))
+        self.assertIn("Nobody has cleared", b.scr.lrow(3))
+        self.assertNotIn("Press any key", b.scr.lrow(22))
+
+    def test_the_leaderboard_shows_the_last_winner_and_the_counters(self):
+        b = self.pet()
+        b.store[0] = bytes([1, 30, 12, 0]) + b"Tester\0" + bytes(20)
+        b.store[1] = bytes([1, 4, 0]) + bytes(29)
+        b.store[2] = bytes([1, 2, 0]) + bytes(29)
+        b.key("q")
+        b.key("y")
+        self.assertIn("Last winner: Tester", b.scr.lrow(3))
+        self.assertIn("Cleared mine level 30 in 12 moves", b.scr.lrow(4))
+        self.assertIn("Wins: 4", b.scr.lrow(6))
+        self.assertIn("Mines hit: 2", b.scr.lrow(7))
+        self.assertEqual(b.scr.bad, [])
 
     def test_80_columns_stand_20_columns_in(self):
         b = self.pet(80)
         self.assertEqual(b.byte("term"), 2)
         self.assertEqual(b.scr.cells[1][20][0], 0xB0)
-        self.assertEqual(b.scr.row(0, 21, 33), "MINESWEEPER!")
-        self.assertEqual(self.sq(b, 0, 0), (0x20, YEL, True))
-        self.assertEqual(b.scr.row(0, 42, 43), "0")
-        self.assertEqual(b.scr.row(0, 56, 58), "10")
+        self.assertEqual(b.scr.lrow(0, 20, 32), "Minesweeper!")
+        self.assertEqual(self.sq(b, 0, 0), (0x20, WHI, True))
+        self.assertEqual(b.scr.row(0, 40, 42), "00")
+        self.assertEqual(b.scr.row(0, 50, 52), "10")
+        self.assertEqual(b.scr.lrow(HP + 3, 20, 60), "ARROW KEYS=Move Cursor SPC=Reveal Q=Quit")
         b.place_cursor(3, 3)
         b.layout(mines=[(4, 4)])
         self.repaint(b)
@@ -871,8 +904,6 @@ class Petscii(unittest.TestCase):
         self.assertEqual(self.sq(b, 3, 3)[0], ord("1"))
         self.assertEqual(b.scr.bad, [])
         self.assertTrue(all(len(c) <= 253 for c in b.chunks))
-        b.key("h")
-        self.assertIn("MINESWEEPER HELP", b.scr.row(1, 20))
 
     def test_the_parts_fit(self):
         self.assertLessEqual(len(PF), 4080 + 16)

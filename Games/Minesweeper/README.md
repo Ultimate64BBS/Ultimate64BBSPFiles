@@ -11,8 +11,9 @@ Status: **v0.2 (beta)**, as shown on the title line.
 ## Requirements
 
 - An **ANSI terminal** (80 columns, the board is drawn for 80 x 24) **or a PETSCII terminal** (a C64 or C128, or SyncTERM in
-  C64 mode) at **40 or 80 columns**: the PETSCII board uses the upper case set, a thin frame, and colours; at 80 columns it is
-  drawn 20 columns in. An ASCII caller is told "Minesweeper needs an ANSI or PETSCII terminal." and sent back. See
+  C64 mode) at **40 or 80 columns**: the PETSCII board is **38 by 20 squares** in the lower case set: a light green frame, cyan
+  quarter-block squares, a white block cursor, and a short key line (arrow keys, `SPC` reveal, `Q` quit; no flags, help or
+  leaderboard keys: the leaderboard shows when you leave). At 80 columns it is drawn 20 columns in. An ASCII caller is told "Minesweeper needs an ANSI or PETSCII terminal." and sent back. See
   [Why ANSI only](#why-ansi-only) for the first design.
 - The PETSCII board needs three more files next to `MINES.PF`: `MINES1.PF` (part 1: the PETSCII screen routines), `MINES.P40` and
   `MINES.P80` (the static screens, written by `mkmines.py`). Build the part with `pfbuild.py MINES1.asm MINES1`.
@@ -42,7 +43,7 @@ repo instead, run `python3 scripts/release.py <version>` at the repo root (see [
 
 ## Playing
 
-The board is **38 columns by 15 rows (570 squares)**. Squares start hidden. Your cursor moves over the
+The board is **38 columns by 15 rows (570 squares)** (PETSCII: 38 by 20, 760 squares). Squares start hidden. Your cursor moves over the
 board and you reveal the squares you think are safe. A revealed square is either:
 
 - **blank** (no mines next to it), which also reveals its neighbours automatically, or
@@ -142,6 +143,7 @@ events. Everything a game needs lives in the node's 256-byte state block:
 
 - three bit maps of 570 squares each (mines, revealed, flagged), 72 bytes each, one bit per square
   (216 bytes in all). A bit map is much smaller than a byte per square and fits the state block;
+  PETSCII has 760 squares and no flags: two maps of 95 bytes (the revealed map 23 bytes on, over the unused flag map);
 - the cursor, the move count, the mine count, the current phase (play, help, quit, again);
 - the drawing string (`DRAW`, 16 bytes at the top of the block).
 
