@@ -469,12 +469,12 @@ _hf4    inc ST_LC
 
 hrr     .byte 5, 7, 6, 8, 9, 10
 hl      .word hl0, hl1, hl2, hl3, hl4, hl5
-hl0     .text "Most games played", 0
-hl1     .text "Most money ever", 0
-hl2     .text "Most games won", 0
-hl3     .text "Most in 1 game", 0
-hl4     .text "Most bonus games", 0
-hl5     .text "Most bonus cash", 0
+hl0     .text "Games played", 0
+hl1     .text "Money ever", 0
+hl2     .text "Games won", 0
+hl3     .text "Biggest game", 0
+hl4     .text "Bonus games", 0
+hl5     .text "Bonus cash", 0
 ph_cls  .byte $93, $0E, 0
 ph_t    .text CY,"n1", CY,"cf", " High scores", 0
 ph_pre  .text CY,"n1", CY,"n1", CY,"ce", " ", 0
@@ -537,6 +537,7 @@ _yes    lda #3
         jsr psec
         lda #6
         jsr psec
+        jsr o_flush             ; (pick_bonus reads into SC_BUF: the text still in it would be lost)
         jsr pick_bonus
         bcc _p1
         lda #7
@@ -989,7 +990,13 @@ _bs     ldx ST_KLEN
         stx ST_KLEN
         lda #0
         sta ST_LINE+1,x
-        lda #8
+        lda ST_BRD              ; PETSCII: one delete; the others: back, blank, back
+        cmp #2
+        bne _bs1
+        lda #$14
+        jsr api_putc
+        jmp stay
+_bs1    lda #8
         jsr api_putc
         lda #' '
         jsr api_putc
