@@ -13,7 +13,10 @@ pf_enter
         beq _f2
         cmp #3
         beq animate
-        clc
+        cmp #4
+        bne _f9
+        jmp bouncer
+_f9     clc
         lda #0
         rts
 _f0     jmp show_board_ansi
@@ -870,5 +873,183 @@ _lc2b   and #1
         pla
         tax
         rts
+
+; ---------------------------------------------------------------- the bouncer (function 4), from Game.ANS (PLAYGAME, READLASTPLAYER)
+; Called when a caller starts a game. The last player (record 3) must wait BWAIT hours since the last game was started (the time is
+; kept in record 1: bytes 24, 25 = a day number (month * 31 + day, mod 256) and the hour, 26 = 1), unless he slips past the bouncer
+; (1 in 8). Out: C=0 the game starts; C=1 a message was shown (BOUNCE1.TXT thrown out, BOUNCE2.TXT slipped past, BOUNCE3.TXT waited long
+; enough: the caller is no longer the last player, so P plays) and a key leads back to the menu (the main part's state 12).
+BWAIT   = 2
+
+bouncer lda #'0'                ; a file BOUNCE0.TXT in the folder switches the bouncer off (the sysop testing alone)
+        jsr bo_fnm
+        jsr api_read_own
+        bcs _bz
+        clc
+        lda #0
+        rts
+_bz     jsr api_clock
+        bcc _b0
+        clc                     ; no clock: no bouncer
+        lda #0
+        rts
+_b0     sta PTR
+        sty PTR+1
+        ldy #5
+        jsr bo_dg
+        sta ST_T2               ; the day number now: month * 31 + day
+        asl
+        asl
+        asl
+        asl
+        asl
+        sec
+        sbc ST_T2
+        sta ST_T1
+        ldy #8
+        jsr bo_dg
+        clc
+        adc ST_T1
+        sta ST_T1
+        ldy #11
+        jsr bo_dg
+        sta ST_T4               ; the hour
+        lda #3
+        ldx #<SC_STORE
+        ldy #>SC_STORE
+        jsr api_store_get       ; the last player
+        bcs bo_ok
+        lda SC_STORE
+        beq bo_ok
+        jsr api_user
+        sta PTR
+        sty PTR+1
+        ldy #0
+_b1     lda (PTR),y
+        cmp SC_STORE+1,y
+        bne bo_ok
+        cmp #0
+        beq _b2
+        iny
+        cpy #12
+        bcc _b1
+_b2     lda #1                  ; the caller is the last player: how long ago was the turn?
+        ldx #<SC_STORE
+        ldy #>SC_STORE
+        jsr api_store_get
+        bcs bo_w
+        lda SC_STORE+26
+        beq bo_w
+        lda ST_T1
+        sec
+        sbc SC_STORE+24         ; the days (mod 256: a clock set back counts as long ago)
+        cmp #2
+        bcs bo_w
+        tax
+        lda ST_T4
+        sec
+        sbc SC_STORE+25
+        cpx #0
+        beq _b3
+        clc
+        adc #24
+_b3     bmi bo_w
+        cmp #BWAIT
+        bcs bo_w
+        jsr api_rand
+        and #7
+        beq bo_s
+        lda #'1'                ; thrown out
+        bne bo_m
+bo_s    lda #'2'                ; slipped past the bouncer
+        bne bo_m
+bo_w    lda #'3'                ; waited long enough
+bo_m    pha
+        cmp #'1'
+        beq bo_n                ; (thrown out: he stays the last player; the others are not any more)
+        ldx #31
+        lda #0
+_m0     sta SC_STORE,x
+        dex
+        bpl _m0
+        lda #3
+        ldx #<SC_STORE
+        ldy #>SC_STORE
+        jsr api_store_put
+bo_n    pla
+        jsr bo_fnm
+        lda ST_BRD              ; the PETSCII board: clear, the mixed case set (its menu is in the upper case set)
+        cmp #2
+        bne _s1
+        lda #<bo_cl
+        ldy #>bo_cl
+        jsr api_print
+_s1     jsr api_read_own
+        bcs _s9
+        jsr api_mci
+_s9     lda #0                  ; the door is open again; a key leads back to the menu
+        jsr api_door
+        lda #12
+        sta ST_KEYS
+        lda #1
+        jsr api_mode
+        sec
+        lda #0
+        rts
+bo_ok   lda #1                  ; the game may start: this is the time of the last turn now
+        ldx #<SC_STORE
+        ldy #>SC_STORE
+        jsr api_store_get
+        bcc _o1
+        ldx #31
+        lda #0
+_o0     sta SC_STORE,x
+        dex
+        bpl _o0
+        lda #1
+        sta SC_STORE
+_o1     lda ST_T1
+        sta SC_STORE+24
+        lda ST_T4
+        sta SC_STORE+25
+        lda #1
+        sta SC_STORE+26
+        ldx #<SC_STORE
+        ldy #>SC_STORE
+        jsr api_store_put
+        clc
+        lda #0
+        rts
+
+; bo_dg: two digits at (PTR),y -> A
+bo_dg   lda (PTR),y
+        sec
+        sbc #'0'
+        asl
+        sta ST_N2
+        asl
+        asl
+        clc
+        adc ST_N2
+        sta ST_N2
+        iny
+        lda (PTR),y
+        sec
+        sbc #'0'
+        clc
+        adc ST_N2
+        rts
+; bo_fnm: PF_SCRATCH = BOUNCEn.TXT, n = A
+bo_fnm  pha
+        ldx #11
+_s0     lda bo_fn,x
+        sta PF_SCRATCH,x
+        dex
+        bpl _s0
+        pla
+        sta PF_SCRATCH+6
+        rts
+bo_fn   .text "BOUNCE0.TXT", 0
+bo_cl   .byte $93, $0E, 0
 
         .include "WOFMENU.INC"

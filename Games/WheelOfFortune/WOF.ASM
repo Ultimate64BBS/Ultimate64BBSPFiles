@@ -290,7 +290,15 @@ upkey   cmp #'a'
 _uk     rts
 
 start_game
-        lda #1                  ; a game is running: the door is shut for others (show_menu opens it)
+        lda #1                  ; part 1, function 4: the bouncer (the last player waits)
+        ldx #4
+        ldy #0
+        jsr api_part
+        bcc _sg0
+        clc                     ; (it showed its message: a key leads back to the menu)
+        lda #PF_STAY
+        rts
+_sg0    lda #1                  ; a game is running: the door is shut for others (show_menu opens it)
         jsr api_door
         lda ST_BRD
         beq _txt
@@ -1597,7 +1605,7 @@ s_ind2    .text "  ", 0
 s_ind4    .text "    ", 0
 s_title   .text 25, "F", "1", 25, "C", "B", "*** Wheel of Fortune ***", 25, "n1", 0
 s_save    .text 27, "[s", 0
-s_later   .text 25, "c6", "No.", 25, "n1", 25, "n1", 25, "ce", "OK then, maybe later. You can play at ANY time through the PFILES section or the WOF command.", 25, "n1", 25, "n1", 25, "c6", "Press any key to continue", 0
+s_later   .text 25, "c6", "No.", 25, "n1", 25, "n1", 25, "ce", "OK then, maybe later. Play at ANY time through PFILES or the WOF command.", 25, "n1", 25, "n1", 25, "c6", "Press any key to continue", 0
 s_quit    .text 25,"n1",25,"c6","You ",25,"cf","really ",25,"c6","wish to ",25,"cb","QUIT",25,"c6","? (",25,"ca","Y",25,"c6","/",25,"cb","n",25,"c6",")",25,"c9",": ",0
 s_turn    .text 25, "C", "E", "Turn over. Press a key", 0
 s_no      .text 25,"cb","No.",25,"n1",0
