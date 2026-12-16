@@ -1,0 +1,3 @@
+# ANSI art is binary data: its CRLF line endings must reach the board exactly (a bare LF shears every row in the terminal)
+*.ans -text
+*.ANS -text

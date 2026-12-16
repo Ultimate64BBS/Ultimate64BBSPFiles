@@ -127,7 +127,7 @@ _e      sec
 ; play_key: A = the key of "Play Wheel of Fortune Now? (y/N)"
 play_key
         cmp #13
-        beq _pd
+        beq _pn                 ; Enter: No (the default, here and after "Load anyways? (y/N)")
         cmp #'Y'
         beq _py
         cmp #'y'
@@ -153,7 +153,6 @@ _pm     lda #10                 ; the answer was No: the message, then any key l
         clc
         lda #PF_STAY
         rts
-_pd     jmp _pn                 ; Enter: No (the default, here and after "Load anyways? (y/N)")
 _py     lda #3                  ; this caller's totals, then the main menu
         ldx #2
         ldy #0
@@ -399,6 +398,10 @@ _nt2     clc
         rts
 _nt     ldx ST_KEYS             ; typing an answer: A = one key
         beq _line
+        cmp #10                 ; the LF or NUL that telnet sends after the CR of an Enter is not a key (the board hands a PFile every byte)
+        beq _nt2
+        cmp #0
+        beq _nt2
         jmp key_event
 _line
         jsr copy_line           ; A/Y = the line; copied first, the service calls may change it
@@ -845,9 +848,8 @@ key_event
         cpx #11
         beq welcome_key         ; 11: the question after the WELCOME splash
         cpx #13
-        bne _k13
-        jmp start_game          ; 13: the bouncer let the caller in: a key starts the game
-_k13    cpx #12
+        beq start_game          ; 13: the bouncer let the caller in: a key starts the game
+        cpx #12
         beq show_menu           ; 12: the turn is over, a key goes back to the menu
         cpx #9
         beq bonus_key           ; 9: the bonus round
