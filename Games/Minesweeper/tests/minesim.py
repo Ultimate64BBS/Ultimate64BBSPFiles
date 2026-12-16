@@ -50,14 +50,15 @@ ESC = 27
 UP, DOWN, RIGHT, LEFT = b"A", b"B", b"C", b"D"
 
 
-def build():
-    """Assemble the PFile; return (bytes, labels)."""
+def build(src=None):
+    """Assemble the PFile (or the part src); return (bytes, labels)."""
+    src = src or SRC
     if not os.path.isfile(os.path.join(SDK, "u64bbs.inc")):
         raise SystemExit("u64bbs.inc not found in %s (set U64BBS_SDK)" % SDK)
     out = tempfile.mkdtemp(prefix="minesim-")
     pf = os.path.join(out, "MINES.PF")
     lbl = os.path.join(out, "mines.lbl")
-    r = subprocess.run(["64tass", "-b", "-C", "-B", "-I", SDK, "-o", pf, "-l", lbl, SRC],
+    r = subprocess.run(["64tass", "-b", "-C", "-B", "-I", SDK, "-o", pf, "-l", lbl, src],
                        capture_output=True, text=True)
     if r.returncode:
         raise SystemExit("64tass failed:\n" + r.stdout + r.stderr)
@@ -73,6 +74,64 @@ def build():
 
 
 PF, LABELS = build()
+PART1, PART1_LABELS = build(os.path.join(MINES, "MINES1.asm"))
+subprocess.run([sys.executable, os.path.join(MINES, "mkmines.py")], check=True, capture_output=True)
+SCREENS = {40: open(os.path.join(MINES, "out", "MINES.P40"), "rb").read(),
+           80: open(os.path.join(MINES, "out", "MINES.P80"), "rb").read()}
+
+LGR, MGR, YEL, LRD, LGN, LBL, GRN, WHI = 0x9B, 0x98, 0x9E, 0x96, 0x99, 0x9A, 0x1E, 0x05
+
+
+class Pet:
+    """A small PETSCII screen: what the caller's terminal shows (cells of (code, colour, reverse)); width 40 or 80."""
+    COLORS = {0x90, 0x05, 0x1C, 0x9F, 0x9C, 0x1E, 0x1F, 0x9E, 0x81, 0x95, 0x96, 0x97, 0x98, 0x99, 0x9A, 0x9B}
+
+    def __init__(self, width=40):
+        self.width = width
+        self.cells = [[(0x20, WHI, False)] * width for _ in range(25)]
+        self.r = self.c = 0
+        self.col = WHI
+        self.rev = False
+        self.bad = []          # bytes that must never be sent ($A0, ESC, a zero)
+        self.lower = None      # the last character set code seen ($8E upper, $0E lower)
+
+    def feed(self, data):
+        for b in data:
+            if b in (0xA0, 27, 0):
+                self.bad.append(b)
+            if b == 0x93:
+                self.cells = [[(0x20, WHI, False)] * self.width for _ in range(25)]
+                self.r = self.c = 0
+            elif b == 0x13:
+                self.r = self.c = 0
+            elif b == 0x11:
+                self.r = min(24, self.r + 1)
+            elif b == 0x91:
+                self.r = max(0, self.r - 1)
+            elif b == 0x1D:
+                self.c = min(self.width - 1, self.c + 1)
+            elif b == 0x9D:
+                self.c = max(0, self.c - 1)
+            elif b in (0x0D, 0x8D):
+                self.c = 0
+                self.r = min(24, self.r + 1)
+            elif b == 0x12:
+                self.rev = True
+            elif b == 0x92:
+                self.rev = False
+            elif b in (0x8E, 0x0E):
+                self.lower = b
+            elif b in self.COLORS:
+                self.col = b
+            elif b & 0x60:                     # printable: $20-$7F, $A0-$FF
+                self.cells[self.r][self.c] = (b, self.col, self.rev)
+                self.c += 1
+                if self.c >= self.width:
+                    self.c = 0
+                    self.r = min(24, self.r + 1)
+
+    def row(self, r, a=0, b=None):
+        return "".join(chr(x[0]) for x in self.cells[r][a:b])
 
 
 class Board:
@@ -98,7 +157,10 @@ class Board:
             "api_mci": self._say_str, "api_print": self._say_str, "api_putc": self._putc,
             "api_num": self._num, "api_rand": self._rand, "api_user": self._user,
             "api_store_get": self._store_get, "api_store_put": self._store_put,
+            "api_part": self._part, "api_show": self._show,
         }
+        self.scr = Pet(40)
+        self.chunks = []       # every string the PFile printed (api_print is at most 253 bytes a call)
 
     # ---- the 6502 -------------------------------------------------------------------------
     def _push(self, v):
@@ -162,15 +224,38 @@ class Board:
             addr = (addr + 1) & 0xFFFF
         return bytes(buf)
 
+    def _emit(self, data):
+        self.out.append(data)
+        self.chunks.append(data)
+        if self.term != 1:
+            self.scr.feed(data)
+
     def _say_str(self):
-        self.out.append(self._str())
+        self._emit(self._str())
         self._setc(False)
 
     def _putc(self):
-        self.out.append(bytes([self.mpu.a]))
+        self._emit(bytes([self.mpu.a]))
 
     def _num(self):
-        self.out.append(str((self.mpu.y << 8) | self.mpu.a).encode())
+        self._emit(str((self.mpu.y << 8) | self.mpu.a).encode())
+
+    def _show(self):
+        """api_show NAME: the static screen, MINES.P40 or MINES.P80 for this caller."""
+        assert self._str() == b"MINES"
+        self._emit(SCREENS[80 if self.cols >= 80 else 40])
+        self._setc(False)
+
+    def _part(self):
+        """api_part: the part's code goes into the window, runs, and the main part is put back."""
+        part, fn, y = self.mpu.a, self.mpu.x, self.mpu.y
+        assert part == 1, "only part 1 exists"
+        saved = [self.mem[0xE000 + i] for i in range(len(PF))]
+        for i, b in enumerate(PART1):
+            self.mem[0xE000 + i] = b
+        self.call(PART1_LABELS["pf_enter"], a=fn, y=y)
+        for i, b in enumerate(saved):
+            self.mem[0xE000 + i] = b
 
     def _rand(self):
         self.mpu.a = self.rng.randrange(256)
@@ -203,6 +288,8 @@ class Board:
         """The caller types the command: pf_enter. Returns A (STAY or LEAVE)."""
         self.term = term
         self.out = []
+        self.scr = Pet(80 if self.cols >= 80 else 40)
+        self.chunks = []
         a = self.call(self.L["pf_enter"], a=0, y=0)
         return a
 
@@ -299,10 +386,9 @@ class Header(unittest.TestCase):
 
 class Start(unittest.TestCase):
     def test_non_ansi_caller_is_sent_away(self):
-        for term in (0, 2):
-            b = Board()
-            self.assertEqual(b.start(term=term), LEAVE)
-            self.assertIn("needs an ANSI terminal", b.text())
+        b = Board()
+        self.assertEqual(b.start(term=0), LEAVE)
+        self.assertIn("needs an ANSI or PETSCII terminal", b.text())
 
     def test_ansi_start_places_ten_mines_and_draws_the_board(self):
         b = Board()
@@ -600,6 +686,195 @@ class Fixed(unittest.TestCase):
             b = new_board()
             b.key(" ")
             self.assertNotEqual(b.byte("phase"), PH_AGAIN)
+
+
+class Petscii(unittest.TestCase):
+    """The PETSCII board: 40 columns, or 80 with the screen 20 columns in (MINES1.asm, part 1)."""
+    CTAB = {1: 0x9A, 2: 0x1E, 3: 0x96, 4: 0x9C, 5: 0x81, 6: 0x9F, 7: 0x05, 8: 0x9B}
+
+    def pet(self, cols=40):
+        b = Board()
+        b.cols = cols
+        self.assertEqual(b.start(term=2), STAY)
+        return b
+
+    def sq(self, b, x, y):
+        """the cell of square x,y on the terminal"""
+        off = 20 if b.cols >= 80 else 0
+        return b.scr.cells[y + 2][x + 1 + off]
+
+    def repaint(self, b):
+        b.out = []
+        b.call(b.L["paint_board"])
+
+    def test_the_start_paints_the_screen(self):
+        b = self.pet()
+        self.assertEqual(b.byte("term"), 1)
+        self.assertEqual(b.byte("phase"), PH_PLAY)
+        self.assertEqual(b.scr.row(0, 1, 13), "MINESWEEPER!")
+        self.assertEqual(b.scr.cells[1][0][0], 0xB0)
+        self.assertEqual(b.scr.cells[17][39][0], 0xBD)
+        self.assertEqual(self.sq(b, 5, 5), (0x20, MGR, True), "a hidden square: a grey block")
+        self.assertEqual(self.sq(b, 0, 0), (0x20, YEL, True), "the cursor: yellow reverse")
+        self.assertEqual(b.scr.row(0, 22, 23), "0", "the moves")
+        self.assertEqual(b.scr.row(0, 36, 38), "10", "the mines")
+        self.assertEqual(b.scr.lower, 0x8E, "the upper case set")
+
+    def test_nothing_forbidden_is_sent(self):
+        b = self.pet()
+        for k in (0x1D, 0x11, " ", "f", 0x9D, "h", "x", "l", "x", "q", "n"):
+            b.key(k)
+        self.assertEqual(b.scr.bad, [], "no $A0, no ESC, no zero byte")
+        self.assertTrue(all(len(c) <= 253 for c in b.chunks), "api_print takes 253 bytes at most")
+
+    def test_cursor_keys_move_the_highlight(self):
+        b = self.pet()
+        b.key(0x1D)
+        self.assertEqual((b.byte("cx"), b.byte("cy")), (1, 0))
+        self.assertEqual(self.sq(b, 0, 0), (0x20, MGR, True))
+        self.assertEqual(self.sq(b, 1, 0), (0x20, YEL, True))
+        b.key(0x11)
+        self.assertEqual((b.byte("cx"), b.byte("cy")), (1, 1))
+        b.key(0x91)
+        b.key(0x91)
+        self.assertEqual(b.byte("cy"), H - 1, "wraps at the top")
+        b.key(0x9D)
+        b.key(0x9D)
+        self.assertEqual(b.byte("cx"), W - 1, "wraps at the left")
+
+    def test_wasd_ijkm_and_the_shifted_letters(self):
+        b = self.pet()
+        for k, want in (("d", (1, 0)), (0x44, (2, 0)), (0xC4, (3, 0)), ("a", (2, 0)), (0x57, (2, H - 1)), ("s", (2, 0)),
+                        ("k", (3, 0)), ("m", (3, 1)), ("j", (2, 1)), ("i", (2, 0)), (0xCD, (2, 1)), (0xD7, (2, 0))):
+            b.key(k)
+            self.assertEqual((b.byte("cx"), b.byte("cy")), want, hex(k) if isinstance(k, int) else k)
+
+    def test_return_reveals_and_a_number_has_its_colour(self):
+        b = self.pet()
+        b.layout(mines=[(5, 5), (6, 6)])
+        self.repaint(b)
+        b.place_cursor(4, 4)
+        b.key(13)
+        self.assertEqual(b.revealed_count(), 1)
+        self.assertEqual(self.sq(b, 4, 4), (ord("1"), self.CTAB[1], True), "the cursor is still on it")
+        b.key(0x1D)
+        self.assertEqual(self.sq(b, 4, 4), (ord("1"), self.CTAB[1], False))
+        self.assertEqual(b.scr.row(0, 22, 23), "1", "the moves counter")
+
+    def test_a_flag_is_a_light_red_F(self):
+        b = self.pet()
+        b.layout(mines=[(5, 5)])
+        self.repaint(b)
+        b.place_cursor(2, 2)
+        b.key("f")
+        b.key(0x1D)
+        self.assertEqual(self.sq(b, 2, 2), (ord("F"), LRD, False))
+
+    def test_a_flood_fill_draws_each_row_once_and_fits_the_calls(self):
+        b = self.pet()
+        b.layout(mines=[(37, 14)])
+        self.repaint(b)
+        b.place_cursor(0, 0)
+        b.out = []
+        b.chunks = []
+        b.key(" ")
+        self.assertEqual(b.revealed_count(), W * H - 1)
+        self.assertEqual(self.sq(b, 20, 7)[2:], (False,), "an empty square is not reverse")
+        self.assertEqual(self.sq(b, 20, 7)[0], 0x20)
+        self.assertEqual(self.sq(b, 36, 14)[0], ord("1"))
+        self.assertEqual(self.sq(b, 37, 13)[0], ord("1"))
+        self.assertEqual(self.sq(b, 37, 14), (0x20, MGR, True), "the mine stays hidden")
+        rows = [c for c in b.chunks if len(c) > 100]
+        self.assertEqual(len(rows), H, "one string for each row, not one for each square")
+        self.assertTrue(all(len(c) <= 253 for c in b.chunks))
+
+    def test_a_mine_ends_the_game_and_shows_all_of_them(self):
+        b = self.pet()
+        b.layout(mines=[(5, 5), (9, 9)])
+        self.repaint(b)
+        b.place_cursor(5, 5)
+        b.key(" ")
+        self.assertEqual(b.byte("phase"), PH_AGAIN)
+        self.assertEqual(self.sq(b, 5, 5)[:3], (ord("*"), LRD, False))
+        self.assertEqual(self.sq(b, 9, 9)[:3], (ord("*"), LRD, False))
+        self.assertIn("BOOM!", b.scr.row(21))
+        self.assertIn("PLAY AGAIN", b.scr.row(23))
+        self.assertEqual(b.key("n"), LEAVE)
+        self.assertIn(0x0E, b"".join(b.out), "the lower case set is back")
+
+    def test_a_win_shows_the_mines_green_and_saves_the_winner(self):
+        b = self.pet()
+        sq = [(x, y) for y in range(H) for x in range(W)]
+        mines = [(0, 0)]
+        b.layout(mines=mines, revealed=[p for p in sq if p not in mines and p != (37, 14)])
+        self.repaint(b)
+        b.place_cursor(37, 14)
+        b.key(" ")
+        self.assertIn("CONGRATULATIONS!", b.scr.row(21))
+        self.assertEqual(self.sq(b, 0, 0)[:3], (ord("*"), LGN if False else GRN, False))
+        self.assertIn(0, b.store, "the winner is saved")
+
+    def test_quit_asks_and_no_goes_back_to_the_board(self):
+        b = self.pet()
+        b.key("q")
+        self.assertEqual(b.byte("phase"), PH_QUIT)
+        self.assertIn("WISH TO QUIT YOU", b.scr.row(21))
+        self.assertIn("YELLOW BELLIED COWARD", b.scr.row(22))
+        b.key("n")
+        self.assertEqual(b.byte("phase"), PH_PLAY)
+        self.assertEqual(b.scr.row(21).strip(), "", "the question is gone")
+        self.assertEqual(self.sq(b, 0, 0), (0x20, YEL, True))
+
+    def test_help_and_the_leaderboard_return_to_the_board(self):
+        b = self.pet()
+        b.key("h")
+        self.assertEqual(b.byte("phase"), PH_ANY)
+        self.assertIn("MINESWEEPER HELP", b.scr.row(1))
+        self.assertIn("PRESS ANY KEY", b.scr.row(22))
+        b.key(" ")
+        self.assertEqual(b.byte("phase"), PH_PLAY)
+        self.assertEqual(self.sq(b, 7, 7), (0x20, MGR, True))
+        b.key("l")
+        self.assertIn("NOBODY HAS CLEARED", b.scr.row(3))
+        b.store[0] = bytes([1, 30, 12, 0]) + b"tester\0" + bytes(20)
+        b.store[1] = bytes([1, 4, 0]) + bytes(29)
+        b.store[2] = bytes([1, 2, 0]) + bytes(29)
+        b.key(" ")
+        b.key("l")
+        self.assertIn("LAST WINNER: TESTER", b.scr.row(3))
+        self.assertIn("LEVEL 30 IN 12 MOVES", b.scr.row(4))
+        self.assertIn("WINS: 4", b.scr.row(6))
+        self.assertIn("MINES HIT: 2", b.scr.row(7))
+
+    def test_leaving_shows_the_leaderboard_without_the_press_a_key_line(self):
+        b = self.pet()
+        b.key("q")
+        self.assertEqual(b.key("y"), LEAVE)
+        self.assertIn("LEADERBOARD", b.scr.row(1))
+        self.assertNotIn("PRESS ANY KEY", b.scr.row(22))
+
+    def test_80_columns_stand_20_columns_in(self):
+        b = self.pet(80)
+        self.assertEqual(b.byte("term"), 2)
+        self.assertEqual(b.scr.cells[1][20][0], 0xB0)
+        self.assertEqual(b.scr.row(0, 21, 33), "MINESWEEPER!")
+        self.assertEqual(self.sq(b, 0, 0), (0x20, YEL, True))
+        self.assertEqual(b.scr.row(0, 42, 43), "0")
+        self.assertEqual(b.scr.row(0, 56, 58), "10")
+        b.place_cursor(3, 3)
+        b.layout(mines=[(4, 4)])
+        self.repaint(b)
+        b.place_cursor(3, 3)
+        b.key(13)
+        self.assertEqual(self.sq(b, 3, 3)[0], ord("1"))
+        self.assertEqual(b.scr.bad, [])
+        self.assertTrue(all(len(c) <= 253 for c in b.chunks))
+        b.key("h")
+        self.assertIn("MINESWEEPER HELP", b.scr.row(1, 20))
+
+    def test_the_parts_fit(self):
+        self.assertLessEqual(len(PF), 4080 + 16)
+        self.assertLessEqual(len(PART1), 4080 + 16)
 
 
 if __name__ == "__main__":

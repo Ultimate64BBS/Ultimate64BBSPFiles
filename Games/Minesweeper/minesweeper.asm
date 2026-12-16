@@ -1,49 +1,13 @@
 ; minesweeper.asm - Minesweeper for the Ultimate64 BBS: a 6502 port of the C-Net door Minesweeper.
 ;   python3 sdk/pfbuild.py MINES/minesweeper.asm MINES --title Minesweeper   (sdk/ of the Ultimate64BBS repo; see MINES/README.md)
-; ANSI callers only. The screens are the door's own C-Net codes. The store keeps the last winner (record 0: level, moves,
+; ANSI callers (the door's own C-Net codes) and PETSCII callers (40 or 80 columns: the screens are MINES1.asm, part 1). The store keeps the last winner (record 0: level, moves,
 ; handle), the number of wins (record 1) and of mines hit (record 2).
         .enc "none"
         .include "u64bbs.inc"          ; from the Ultimate64 BBS repo: sdk/u64bbs.inc (pfbuild.py finds it)
         * = $E000
         #pf_header pf_enter, pf_input
 
-WIDTH   = 38
-HEIGHT  = 15
-SQS     = $FE
-
-PH_PLAY  = 1
-PH_ANY   = 2                    ; help or leaderboard: any key returns
-PH_QUIT  = 3
-PH_AGAIN = 4
-PH_DONE  = 5
-
-; the state (256 bytes per node)
-cx      = PF_STATE+0
-cy      = PF_STATE+1
-moves   = PF_STATE+2            ; word
-mines   = PF_STATE+4
-phase   = PF_STATE+5
-esc     = PF_STATE+6
-ax      = PF_STATE+7            ; the square the helpers work on
-ay      = PF_STATE+8
-dcol    = PF_STATE+9
-dsym    = PF_STATE+10
-cnt     = PF_STATE+11
-ix      = PF_STATE+12           ; the neighbour iterator
-iy      = PF_STATE+13
-ddx     = PF_STATE+14
-ddy     = PF_STATE+15
-sp      = PF_STATE+16           ; the flood fill stack (in PF_SCRATCH, 2 bytes an entry)
-ovf     = PF_STATE+17
-reck    = PF_STATE+18
-bi      = PF_STATE+19
-tcol    = PF_STATE+20
-akey    = PF_STATE+21           ; the arrow being handled (cnt is used by the drawing)
-first   = PF_STATE+22           ; 1 until the first reveal of a board: that square is never a mine
-M_MINE  = PF_STATE+24           ; three bit maps of 570 squares (72 bytes each)
-M_REV   = M_MINE+72
-M_FLG   = M_REV+72
-DRAW    = PF_STATE+$F0          ; 16 bytes: one square's string
+        .include "MSDEF.INC"
 
 pf_enter:
         jsr pf_en2
@@ -51,13 +15,21 @@ pf_enter:
         rts
 
 pf_en2: jsr api_term
+        ldy #0
+        sty term
         cmp #1
         beq _ansi
+        cmp #2
+        beq _pet
         lda #<s_noansi
         ldy #>s_noansi
         jsr api_mci
         lda #PF_LEAVE
         rts
+_pet    inc term                ; PETSCII: 1 for 40 columns, 2 for 80 or more
+        cpx #80
+        bcc _ansi
+        inc term
 _ansi   lda #1
         jsr api_mode
         lda #10
@@ -70,10 +42,22 @@ _ansi   lda #1
 
 pf_input:
         jsr pf_in2
-        clc
+        cmp #PF_STAY            ; PETSCII: what the key changed is drawn now (the rows marked dirty)
+        bne _x
+        ldx term
+        beq _x
+        lda dirl
+        ora dirh
+        beq _y
+        ldx #2
+        jsr pet_fn
+_y      lda #PF_STAY
+_x      clc
         rts
 
-pf_in2: ldx esc
+pf_in2: ldx term
+        bne _pk
+        ldx esc
         beq _ne
         cpx #1
         bne _arrow
@@ -106,8 +90,48 @@ _go     ldx phase
         beq again_key
 _stay   lda #PF_STAY
         rts
+_pk     cmp #$91                ; PETSCII: the cursor keys are the arrows 1-4, RETURN reveals, the letters are folded to $41-$5A
+        beq _k1
+        cmp #$11
+        beq _k2
+        cmp #$1D
+        beq _k3
+        cmp #$9D
+        beq _k4
+        cmp #13
+        bne _pl
+        lda #' '
+        bne _go
+_pl     cmp #$C1
+        bcc _pm
+        cmp #$DB
+        bcs _pm
+        and #$7F
+        bne _go
+_pm     cmp #$61
+        bcc _go
+        cmp #$7B
+        bcs _go
+        and #$DF
+        bne _go
+_k1     lda #1
+        bne _go
+_k2     lda #2
+        bne _go
+_k3     lda #3
+        bne _go
+_k4     lda #4
+        bne _go
 
 play_key:
+        ldx #7                  ; W A S D and I J K M move the cursor too (for a terminal without cursor keys)
+_mk     cmp mkey,x
+        bne _mn
+        lda mmov,x
+        bne _mg
+_mn     dex
+        bpl _mk
+_mg
         cmp #'F'
         beq do_flag
         cmp #'H'
@@ -137,9 +161,10 @@ _t      jmp top
 do_help:
         lda #PH_ANY
         sta phase
+        ldx #11
         lda #<s_help
         ldy #>s_help
-        jsr api_mci
+        jsr say
         lda #PF_STAY
         rts
 
@@ -147,9 +172,10 @@ do_lb:
         lda #PH_ANY
         sta phase
         jsr show_lb
+        ldx #8                  ; (PETSCII: the leaderboard has its own "press a key" line)
         lda #<s_anykey
         ldy #>s_anykey
-        jsr api_mci
+        jsr say
         lda #PF_STAY
         rts
 
@@ -162,9 +188,10 @@ any_key:
 do_q:
         lda #PH_QUIT
         sta phase
+        ldx #6
         lda #<s_quit
         ldy #>s_quit
-        jsr api_mci
+        jsr say
         lda #PF_STAY
         rts
 
@@ -179,23 +206,26 @@ quit_key:
 again_key:
         cmp #'Y'
         bne _no
+        ldx #8
         lda #<s_yes
         ldy #>s_yes
-        jsr api_mci
+        jsr say
         jsr new_game
         lda #PF_STAY
         rts
-_no     lda #<s_no
+_no     ldx #8
+        lda #<s_no
         ldy #>s_no
-        jsr api_mci
+        jsr say
 
 exit_game:
         lda #PH_DONE
         sta phase
         jsr show_lb
+        ldx #10
         lda #<s_leave
         ldy #>s_leave
-        jsr api_mci
+        jsr say
         lda #PF_LEAVE
         rts
 
@@ -246,9 +276,10 @@ _m      lda cx
         lda #SQS
         sta dsym
         jsr draw_sq
+        ldx #9                  ; (PETSCII: nothing, the cursor is the highlighted square)
         lda #<s_cur
         ldy #>s_cur
-        jsr api_mci
+        jsr say
         jsr api_flush           ; a held arrow key repeats faster than the board draws: drop the queue, so it stops when he lets go
         jmp top
 
@@ -277,9 +308,10 @@ _chk    lda cx
         beq _safe
         lda #'9'
         jsr show_mines
+        ldx #4
         lda #<s_boom
         ldy #>s_boom
-        jsr api_mci
+        jsr say
         lda #2
         jsr bump
         lda mines
@@ -334,9 +366,10 @@ _s      lda #PF_STAY
         rts
 _win    lda #'2'
         jsr show_mines
+        ldx #5
         lda #<s_win
         ldy #>s_win
-        jsr api_mci
+        jsr say
         jsr save_winner
         lda #1
         jsr bump
@@ -349,9 +382,10 @@ _win    lda #'2'
 ask_again:
         lda #PH_AGAIN
         sta phase
+        ldx #7
         lda #<s_again
         ldy #>s_again
-        jsr api_mci
+        jsr say
         lda #PF_STAY
         rts
 
@@ -385,6 +419,7 @@ _z      sta M_MINE,x
         sta cy
         sta moves
         sta moves+1
+        sta showm
         lda #1
         sta first
         lda mines
@@ -416,7 +451,11 @@ _yd     sta ay
         jmp top
 
 paint_board:
-        lda #<s_title
+        lda term
+        beq _ab
+        ldx #1                  ; PETSCII: part 1 paints the whole screen
+        bne pet_fn
+_ab     lda #<s_title
         ldy #>s_title
         jsr api_mci
         lda #<s_frame
@@ -473,7 +512,11 @@ _col    jsr glyph
         jmp upd_mines
 
 upd_moves:
-        lda #<s_mv
+        lda term
+        beq _am
+        ldx #3
+        bne pet_fn
+_am     lda #<s_mv
         ldy #>s_mv
         jsr api_mci
         lda moves
@@ -481,12 +524,43 @@ upd_moves:
         jmp api_num
 
 upd_mines:
+        lda term
+        bne _pm                 ; (PETSCII: the counters are drawn together)
         lda #<s_mn
         ldy #>s_mn
         jsr api_mci
         lda mines
         ldy #0
         jmp api_num
+_pm     rts
+
+; pet_fn: X = a function of part 1 (the PETSCII screens)
+pet_fn: lda #1
+        ldy #0
+        jmp api_part
+
+; say: X = the PETSCII function, A/Y = the ANSI text
+say:    sta $FB
+        sty $FC
+        lda term
+        bne pet_fn
+        lda $FB
+        ldy $FC
+        jmp api_mci
+
+; mark_row: PETSCII: row ay is drawn again at the end of the event
+mark_row:
+        ldx ay
+        cpx #8
+        bcs _h
+        lda bits,x
+        ora dirl
+        sta dirl
+        rts
+_h      lda bits-8,x
+        ora dirh
+        sta dirh
+        rts
 
 ; --- drawing
 ; mk_goto: A = row, Y = column, X = index in DRAW -> ESC [ row ; col H, X after it
@@ -531,6 +605,8 @@ _o      pla
         rts
 
 draw_sq:                        ; the square ax,ay in dcol / dsym
+        lda term
+        bne mark_row
         ldx #0
         lda ax
         asl a
@@ -587,7 +663,19 @@ _s      sta dcol
         rts
 
 show_mines:                     ; A = colour: every mine as a *
-        sta dcol
+        ldx term
+        beq _sa
+        ldx #$96                ; PETSCII: the colour of the mines ('9' a loss: light red, else green), every row is drawn again
+        cmp #'9'
+        beq _sc
+        ldx #$1E
+_sc     stx showm
+        lda #$FF
+        sta dirl
+        lda #$7F
+        sta dirh
+        rts
+_sa     sta dcol
         lda #'*'
         sta dsym
         lda #0
@@ -641,124 +729,7 @@ _mn     inc ax
         bne _my
         rts
 
-; --- the bit maps: A = x, Y = y
-bitadr: sta $F7
-        lda rb_lo,y
-        clc
-        adc $F7
-        sta $F8
-        lda rb_hi,y
-        adc #0
-        asl a
-        asl a
-        asl a
-        asl a
-        asl a
-        sta $F9
-        lda $F8
-        lsr a
-        lsr a
-        lsr a
-        ora $F9
-        tax
-        lda $F8
-        and #7
-        tay
-        lda bits,y
-        rts
-
-is_mine jsr bitadr
-        and M_MINE,x
-        rts
-is_rev  jsr bitadr
-        and M_REV,x
-        rts
-is_flg  jsr bitadr
-        and M_FLG,x
-        rts
-set_mine jsr bitadr
-        sta $FA
-        lda M_MINE,x
-        ora $FA
-        sta M_MINE,x
-        rts
-set_rev jsr bitadr
-        sta $FA
-        lda M_REV,x
-        ora $FA
-        sta M_REV,x
-        rts
-clr_mine jsr bitadr
-        eor #$FF
-        sta $FA
-        lda M_MINE,x
-        and $FA
-        sta M_MINE,x
-        rts
-clr_flg jsr bitadr
-        eor #$FF
-        sta $FA
-        lda M_FLG,x
-        and $FA
-        sta M_FLG,x
-        rts
-tog_flg jsr bitadr
-        sta $FA
-        lda M_FLG,x
-        eor $FA
-        sta M_FLG,x
-        rts
-
-; --- neighbours of ix,iy: nb_start, then nb_next until carry set (A = x, Y = y)
-nb_start:
-        lda #$FF
-        sta ddy
-        lda #$FE
-        sta ddx
-        rts
-nb_next:
-_n      inc ddx
-        lda ddx
-        cmp #2
-        bne _ok
-        lda #$FF
-        sta ddx
-        inc ddy
-        lda ddy
-        cmp #2
-        bne _ok
-        sec
-        rts
-_ok     lda iy
-        clc
-        adc ddy
-        cmp #HEIGHT
-        bcs _n
-        tay
-        lda ix
-        clc
-        adc ddx
-        cmp #WIDTH
-        bcs _n
-        clc
-        rts
-
-count_adj:                      ; mines around ax,ay
-        lda ax
-        sta ix
-        lda ay
-        sta iy
-        jsr nb_start
-        lda #0
-        sta cnt
-_l      jsr nb_next
-        bcs _d
-        jsr is_mine
-        beq _l
-        inc cnt
-        bne _l
-_d      lda cnt
-        rts
+        .include "MSBITS.INC"
 
 has_unrev:                      ; carry set: a neighbour of ax,ay is not revealed
         lda ax
@@ -930,7 +901,11 @@ _p      lda reck
         jmp api_store_put
 
 show_lb:
-        lda #<s_lbhead
+        lda term
+        beq _sl
+        ldx #13
+        bne pet_fn
+_sl     lda #<s_lbhead
         ldy #>s_lbhead
         jsr api_mci
         lda #0
@@ -990,15 +965,7 @@ one_cnt:
         jmp api_mci
 _r      rts
 
-bits    .byte 1, 2, 4, 8, 16, 32, 64, 128
-rb_lo   .for i = 0, i < 15, i += 1
-        .byte <(i*38)
-        .next
-rb_hi   .for i = 0, i < 15, i += 1
-        .byte >(i*38)
-        .next
-
-s_noansi .text 25, "n1Minesweeper needs an ANSI terminal.", 25, "n1", 0
+s_noansi .text 25, "n1Minesweeper needs an ANSI or PETSCII terminal.", 25, "n1", 0
 s_title  .text 25, "f1", 25, "cf Minesweeper! v0.2(beta)        ", 25, "c9by ", 25, "cb", "Enlightener!     ", 25, "c2", "Moves:       Mines:", 25, "n1", 0
 s_frame  .text 25, "f0", 25, "n1", 25, "ca"
         .byte $C9
@@ -1049,3 +1016,5 @@ s_help   .text 25, "f1", 25, "cf                               Minesweeper Help"
         .text 25, "c27If you reveal an empty square, all adjacent empty squares will also be", 25, "n1"
         .text "revealed automatically, along with any numbered squares bordering them.", 25, "n2"
         .text 25, "cePress any key to return to the game.", 0
+mkey    .text "WSDAIMKJ"
+mmov    .byte 1, 2, 3, 4, 1, 2, 3, 4
