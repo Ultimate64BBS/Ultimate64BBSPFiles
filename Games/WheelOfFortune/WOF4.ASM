@@ -200,11 +200,8 @@ _kr     clc                     ; ? and / draw the menu again
 keys    .text "HYALBSI?/"
 keys_n  = 9
 
-; dbgb: the debug way into the bonus round (ANSI): the key ! at the menu, only while the file DEBUG.TXT is in the PFile's folder
-dbgb    ldx ST_BRD
-        cpx #1
-        bne dbgx
-        ldx #9
+; dbgb: the debug way into the bonus round (ANSI and PETSCII): the key ! at the menu, only while the file DEBUG.TXT is in the PFile's folder
+dbgb    ldx #9
 dbg1    lda s_dbg,x
         sta PF_SCRATCH,x
         dex

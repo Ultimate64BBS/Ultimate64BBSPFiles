@@ -55,6 +55,16 @@ pf_input
         lda #PF_LEAVE
         rts
 
+; pclr: a clean screen (the PETSCII board: clear, mixed case set)
+pclr    lda ST_BRD
+        cmp #2
+        bne _pc1
+        lda #<ph_cls
+        ldy #>ph_cls
+        jmp api_print
+_pc1    lda #0
+        jmp psec
+
 ; psec: A = a section of BONUS.TXT (texts ended by 0): printed through the output buffer
 psec    pha
         ldx #9
@@ -62,7 +72,12 @@ _sc1    lda s_bonus,x
         sta PF_SCRATCH,x
         dex
         bpl _sc1
-        jsr api_read_own
+        lda ST_BRD              ; the PETSCII board reads BONUP.TXT (40 columns, made by mkbonp.py)
+        cmp #2
+        bne _sc0
+        lda #'P'
+        sta PF_SCRATCH+4
+_sc0    jsr api_read_own
         sta PTR
         sty PTR+1
         pla
@@ -457,11 +472,11 @@ hl      .word hl0, hl1, hl2, hl3, hl4, hl5
 hl0     .text "Most games played", 0
 hl1     .text "Most money ever", 0
 hl2     .text "Most games won", 0
-hl3     .text "Most money in 1 game", 0
+hl3     .text "Most in 1 game", 0
 hl4     .text "Most bonus games", 0
 hl5     .text "Most bonus cash", 0
 ph_cls  .byte $93, $0E, 0
-ph_t    .text CY,"n1", CY,"cf", " The high scores", 0
+ph_t    .text CY,"n1", CY,"cf", " High scores", 0
 ph_pre  .text CY,"n1", CY,"n1", CY,"ce", " ", 0
 ph_suf  .text CY,"n1", CY,"cb", " ", 0
 ph_fin  .text CY,"n1", CY,"n1", CY,"c6", " Press a key", 0
@@ -472,8 +487,7 @@ f_offer jsr get_handle
         lda #0
         sta ST_BFL
         sta ST_OX
-        lda #0
-        jsr psec
+        jsr pclr
         lda #1
         jsr psec
         #pr HB
@@ -758,8 +772,7 @@ _r2     dec ST_T3
 ; ---------------------------------------------------------------- the guess
 
 h_ready
-        lda #0
-        jsr psec
+        jsr pclr
         jsr get_handle
         lda #17
         jsr psec
@@ -1103,6 +1116,9 @@ _w3     lda ST_MSG
         lda #39
         jsr psec
 _w4     jsr o_flush
+        lda ST_BRD              ; (no prize pictures for the PETSCII board)
+        cmp #2
+        beq _w9
         jsr api_rand            ; a prize picture, PRIZE01..PRIZE20
         ldx #20
         jsr modx
@@ -1129,7 +1145,7 @@ _w7     lda t_prz,x
         lda #<SC_STORE
         ldy #>SC_STORE
         jsr api_show
-        jmp to_end
+_w9     jmp to_end
 
 modx    stx ST_T3
 _m1     cmp ST_T3

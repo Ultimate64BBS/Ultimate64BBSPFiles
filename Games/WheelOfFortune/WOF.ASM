@@ -622,9 +622,7 @@ _rj     lda ST_WON
         jsr new_rec
         jsr load_cache
         bcs _rn
-        lda ST_BRD              ; the winner may play the bonus round (not on the PETSCII board yet)
-        beq _rx
-        cmp #2
+        lda ST_BRD              ; the winner may play the bonus round (not on the text board)
         beq _rx
         jmp bonus_start
 _rn     lda #<s_nopuz
@@ -659,10 +657,13 @@ bonus_key
         bne _bk
         lda #0
         sta ST_BON
+        lda ST_BRD              ; (the PETSCII menu clears the screen itself)
+        cmp #2
+        beq _bk9
         lda #<s_cls
         ldy #>s_cls
         jsr api_print
-        jmp show_menu
+_bk9    jmp show_menu
 _bk     clc
         lda #PF_STAY
         rts
@@ -1596,7 +1597,7 @@ s_ind2    .text "  ", 0
 s_ind4    .text "    ", 0
 s_title   .text 25, "F", "1", 25, "C", "B", "*** Wheel of Fortune ***", 25, "n1", 0
 s_save    .text 27, "[s", 0
-s_later   .text 25, "c6", "No.", 25, "n1", 25, "n1", 25, "ce", "OK then, maybe later. Remember you can play at ANY time through the PFILES section or the WOF command.", 25, "n1", 25, "n1", 25, "c6", "Press any key to continue", 0
+s_later   .text 25, "c6", "No.", 25, "n1", 25, "n1", 25, "ce", "OK then, maybe later. You can play at ANY time through the PFILES section or the WOF command.", 25, "n1", 25, "n1", 25, "c6", "Press any key to continue", 0
 s_quit    .text 25,"n1",25,"c6","You ",25,"cf","really ",25,"c6","wish to ",25,"cb","QUIT",25,"c6","? (",25,"ca","Y",25,"c6","/",25,"cb","n",25,"c6",")",25,"c9",": ",0
 s_turn    .text 25, "C", "E", "Turn over. Press a key", 0
 s_no      .text 25,"cb","No.",25,"n1",0
