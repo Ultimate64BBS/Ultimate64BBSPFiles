@@ -27,17 +27,20 @@ pf_enter
         beq start_game          ; (text callers go straight into the game for now)
         jsr api_origin
         bne welcome_enter       ; started by the WELCOME screen: the splash and one question
-        lda ST_BRD
-        cmp #2
-        beq start_game          ; the PETSCII board has no status page or menu yet
         jsr load_game           ; the ANSI board first shows the status page of the original Loader
         bcs _err
+        lda ST_BRD
+        cmp #2
+        beq _pet
         lda #<s_cls
         ldy #>s_cls
         jsr api_print
         lda #6                  ; part 6, function 0: the status page
         ldx #0
-        ldy #0
+        beq _go
+_pet    lda #5                  ; the PETSCII board: part 5, function 2 (it clears the screen itself)
+        ldx #2
+_go     ldy #0
         jsr api_part
         lda #4
         sta ST_KEYS
@@ -175,7 +178,10 @@ show_menu
 ; menu_key: A = a key of the main menu. P plays, Q quits, the rest is part 4's
 menu_key
         jsr upkey
-        cmp #'P'
+        cmp #13                 ; Enter leaves like Q
+        bne _mk0
+        lda #'Q'
+_mk0    cmp #'P'
         bne _mk1
         lda #2                  ; claim the door: C=1 when another caller has a game running
         jsr api_door
@@ -184,11 +190,8 @@ menu_key
         sta ST_KEYS
         jsr api_mode
         jmp start_game
-_mkb    lda #<s_gbusy
-        ldy #>s_gbusy
-        jsr api_mci
-        lda #4                  ; part 4, function 1: the prompt again
-        ldx #1
+_mkb    lda #4                  ; part 4, function 6: "another caller is playing", then the prompt again
+        ldx #6
         ldy #0
         jsr api_part
         clc
@@ -198,7 +201,7 @@ _mk1    cmp #'Q'
         bne _mk2
         lda #<s_quit
         ldy #>s_quit
-        jsr api_mci
+        jsr say_box             ; (lower case for the PETSCII board's upper case set)
         lda #6
         sta ST_KEYS
         clc
@@ -239,9 +242,14 @@ quit_key
 _qy     lda #0
         sta ST_KEYS
         jsr api_mode
-        lda #<s_exit            ; the blue frame colours off and a clean screen for the area list
-        ldy #>s_exit
-        jsr api_print
+        lda #<s_cls            ; the blue frame colours off and a clean screen for the area list
+        ldy #>s_cls
+        ldx ST_BRD
+        cpx #2
+        bne _qz
+        lda #<s_exit40         ; PETSCII: a clean screen in the mixed case set
+        ldy #>s_exit40
+_qz     jsr api_print
         clc
         lda #PF_LEAVE
         rts
@@ -390,9 +398,8 @@ _line
         bne run_line
         lda ST_BRD
         beq _leave
-        cmp #2
-        beq q40
-        jmp show_menu           ; the ANSI board: Q goes back to the main menu
+        jsr turn_save
+        jmp show_menu           ; the boards: Q goes back to the main menu
 _leave  clc
         lda #PF_LEAVE
         rts
@@ -417,6 +424,32 @@ _err
         sec
         lda #PF_LEAVE
         rts
+
+; end_turn: a wrong guess, Lose a Turn or Bankrupt (ST_PHASE 2) without a free spin to save it: the round cash and the free
+; spins are kept for the next turn, and the caller goes back to the menu on a key. turn_save: part 3, function 5.
+end_turn
+        jsr turn_save
+        lda ST_BRD
+        cmp #2
+        beq _e2
+        lda #<s_turn
+        ldy #>s_turn
+        jsr say
+        lda ST_BRD
+        beq _et
+_e2     lda #12
+        sta ST_KEYS
+        lda #1
+        jmp api_mode
+_et     rts
+
+turn_save
+        lda #0
+        sta ST_MSG
+        lda #3
+        ldx #5
+        ldy #0
+        jmp api_part
 
 ; spin_done: the wedges stopped (a timer event): as a line that spun the wheel, the result and then the board
 spin_done
@@ -496,9 +529,7 @@ _gw     stx ST_T1
 _gnq    lda ST_LINE
         cmp #'Q'
         bne _gc
-        lda ST_BRD
-        cmp #2
-        beq q40
+        jsr turn_save
         jmp show_menu
 _gc     jmp run_line
 _gx     clc
@@ -799,6 +830,8 @@ key_event
         beq any_key             ; 10: Press any key to continue (after No)
         cpx #11
         beq welcome_key         ; 11: the question after the WELCOME splash
+        cpx #12
+        beq show_menu           ; 12: the turn is over, a key goes back to the menu
         cpx #9
         beq bonus_key           ; 9: the bonus round
         cpx #8
@@ -1263,14 +1296,6 @@ _st2    cmp #2                  ; PETSCII: the PETSCII board (80 columns: the sa
         sta ST_BRD
         rts
 
-; q40: leave the PETSCII board: a clean screen
-q40     lda #<s_exit40
-        ldy #>s_exit40
-        jsr api_print
-        clc
-        lda #PF_LEAVE
-        rts
-
 ; copy_line: A/Y = the line (zero ended), upper case, into ST_LINE (47 characters at most)
 copy_line
         sta PTR
@@ -1441,8 +1466,23 @@ _sc2    inc ST_CUR
 show_board
         lda ST_BON              ; the bonus round has the screen
         beq _sbo
-        rts
-_sbo    jsr set_term
+_sbq    rts
+_sbo    lda ST_KEYS
+        cmp #3
+        beq _sbq                ; the free spin question is waiting: no board yet
+        lda ST_PHASE
+        cmp #2                  ; the turn is over (a wrong guess, Lose a Turn, Bankrupt): the board as it is, then the message
+        bne _sbn
+        lda ST_BRD              ; the PETSCII board says "turn over" in its prompt row (phase 3), the others in the box
+        lsr a
+        beq _sbm
+        lda #3
+_sbm    sta ST_PHASE
+        jsr show_board
+        lda #0
+        sta ST_PHASE
+        jmp end_turn
+_sbn    jsr set_term
         lda ST_BRD
         beq _sbt
         cmp #2
@@ -1555,11 +1595,10 @@ s_box2    .text 27, "[22;3H"
 s_ind2    .text "  ", 0
 s_ind4    .text "    ", 0
 s_title   .text 25, "F", "1", 25, "C", "B", "*** Wheel of Fortune ***", 25, "n1", 0
-s_exit    .text 27, "[0m", 27, "[2J", 27, "[H", 0
 s_save    .text 27, "[s", 0
-s_gbusy   .text 27, "[1A", 27, "[1G", 27, "[2K", 25, "c1", "Sorry, another caller is playing right now. Try again soon.", 0   ; replaces the prompt line; the prompt comes back under it
-s_later   .text 25, "c6", "No.", 25, "n1", 25, "n1", 25, "ce", "OK then, maybe later. Remember you can play Wheel of Fortune at ANY time through the PFILES section or the global WOF command.", 25, "n1", 25, "n1", 25, "c6", "Press any key to continue", 0
+s_later   .text 25, "c6", "No.", 25, "n1", 25, "n1", 25, "ce", "OK then, maybe later. Remember you can play at ANY time through the PFILES section or the WOF command.", 25, "n1", 25, "n1", 25, "c6", "Press any key to continue", 0
 s_quit    .text 25,"n1",25,"c6","You ",25,"cf","really ",25,"c6","wish to ",25,"cb","QUIT",25,"c6","? (",25,"ca","Y",25,"c6","/",25,"cb","n",25,"c6",")",25,"c9",": ",0
+s_turn    .text 25, "C", "E", "Turn over. Press a key", 0
 s_no      .text 25,"cb","No.",25,"n1",0
 s_nopuz   .text "No puzzle is available", 25, "n1", 0
 s_cat     .text 25, "C", "B", "Category: ", 25, "C", "E", 0

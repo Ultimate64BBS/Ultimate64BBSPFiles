@@ -718,7 +718,12 @@ p_prompt
 _pu     lda #<s_pru
         ldy #>s_pru
         jmp _pp
-_p1     lda #<s_pr1
+_p1     cmp #3                  ; 3: the turn is over
+        bne _p1b
+        lda #<s_prt
+        ldy #>s_prt
+        jmp _pp
+_p1b    lda #<s_pr1
         ldy #>s_pr1
 _pp     jsr p_str
         lda #38                 ; blank what was behind the prompt, then back to its end
@@ -740,6 +745,8 @@ s_pr0   .byte $9E
         .text "[PLAY] ", $9F, "S", $05, ")PIN ", $9F, "B", $05, ")UY VOWEL ", $9F, "G", $05, ")UESS ", $9F, "Q", $05, ")UIT ", 0
 s_pru   .byte $9E
         .text "[PLAY] ", $9F, "S", $05, ")PIN ", $9F, "B", $05, ")UY ", $9F, "G", $05, ")UESS ", $9F, "U", $05, ")SE ", $9F, "Q", $05, ")UIT ", 0
+s_prt   .byte $9E
+        .text "[TURN OVER] ", $9F, "PRESS A KEY", $05, " ", 0
 s_pr1   .byte $9E
         .text "[SPIN] ", $05, "PICK A ", $9F, "CONSONANT", $05, " (LETTER KEY) ", 0
 

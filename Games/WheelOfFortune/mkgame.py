@@ -44,9 +44,15 @@ text(20, 1, "TOTAL", CYA); text(20, 17, "FREE SPINS", CYA); text(20, 31, "LTR", 
 def encode(g, width, name, rows=H, upper=False):
     B = bytearray([0x8E] if upper else [])             # (the teaser plays in the upper case set and puts the mixed set back)
     rev, colr = False, None
-    for r in range(rows):
-        for c in range(width):
-            if r == H - 1 and c == width - 1:
+    cr = width > 40         # 80 columns: every row ends with a carriage return (79 cells at most, no blanks at the end):
+    for r in range(rows):   # a full 80 cell row that relies on the wrap is shown wrongly by the C128 80 column terminal
+        last = width
+        if cr:
+            last = min(width, 79)
+            while last > 0 and (g[r][last - 1] is None or (g[r][last - 1][0] == 0x20 and not g[r][last - 1][2])):
+                last -= 1
+        for c in range(last):
+            if not cr and r == H - 1 and c == width - 1:
                 break
             cell = g[r][c]
             ch, cl, rv = cell if cell else (0x20, WHI, False)
@@ -59,6 +65,9 @@ def encode(g, width, name, rows=H, upper=False):
                 B.append(cl)
                 colr = cl
             B.append(ch)
+        if cr and (r < rows - 1 or rows < H):
+            B.append(0x0D)
+            rev = False                                 # the carriage return ends the reverse mode
     B.extend([RO, WHI] + ([0x0E] if upper else []))
     open(os.path.join(here, "out", name), "wb").write(B)
     print(name, len(B), "bytes")

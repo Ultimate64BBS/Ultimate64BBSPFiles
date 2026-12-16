@@ -119,9 +119,30 @@ _l1     lda SC_STORE+P_WINS
         sta ST_TOTAL3
         lda SC_STORE+P_MILLS
         sta ST_MILLS
-        lda SC_STORE+P_BANKS
+        lda SC_STORE+P_BANKS    ; the bankers (low half) and the free spins held (high half)
+        pha
+        and #15
         sta ST_BANKS
-        lda SC_STORE+P_PLAYED
+        pla
+        lsr a
+        lsr a
+        lsr a
+        lsr a
+        sta ST_FREE
+        lda #0                  ; the round cash kept from the last turn: P_BWINS+1 in units of $50
+        sta ST_CASH
+        sta ST_CASH+1
+        ldx SC_STORE+P_BWINS+1
+        beq _l2
+_l3     lda ST_CASH
+        clc
+        adc #50
+        sta ST_CASH
+        bcc _l4
+        inc ST_CASH+1
+_l4     dex
+        bne _l3
+_l2     lda SC_STORE+P_PLAYED
         sta ST_PLAYED
         lda SC_STORE+P_PLAYED+1
         sta ST_PLAYED+1
@@ -152,8 +173,39 @@ _sp1    lda ST_WINS
         sta SC_STORE+P_MONEY+2
         lda ST_MILLS
         sta SC_STORE+P_MILLS
+        lda ST_FREE             ; free spins (at most 15) with the bankers
+        cmp #16
+        bcc _sp4
+        lda #15
+_sp4    asl a
+        asl a
+        asl a
+        asl a
+        sta ST_IDX
         lda ST_BANKS
+        and #15
+        ora ST_IDX
         sta SC_STORE+P_BANKS
+        ldx #0                  ; the round cash in $50 (at most $12,750); a puzzle just won leaves none
+        lda ST_WON
+        bne _sp6
+        lda ST_CASH
+        sta ST_HV
+        lda ST_CASH+1
+        sta ST_HV+1
+_sp5    lda ST_HV
+        sec
+        sbc #50
+        tay
+        lda ST_HV+1
+        sbc #0
+        bcc _sp6
+        sta ST_HV+1
+        sty ST_HV
+        inx
+        cpx #255
+        bne _sp5
+_sp6    stx SC_STORE+P_BWINS+1
         lda ST_PLAYED
         sta SC_STORE+P_PLAYED
         lda ST_PLAYED+1
@@ -434,9 +486,9 @@ _b2     lda ST_HV               ; this win (kept for the records below)
         lda SC_STORE+P_BCASH+2
         adc #0
         sta SC_STORE+P_BCASH+2
-        inc SC_STORE+P_BWINS
+        inc SC_STORE+P_BWINS    ; (one byte: the high byte keeps the round cash)
         bne _b3
-        inc SC_STORE+P_BWINS+1
+        dec SC_STORE+P_BWINS
 _b3     lda SC_STORE+P_BCASH    ; a million of bonus money
         cmp #<1000000
         lda SC_STORE+P_BCASH+1
@@ -470,9 +522,8 @@ _b5     lda ST_DT,x
         bpl _b5
         lda SC_STORE+P_BWINS    ; the hall of fame wants these after the player is saved: keep them
         sta ST_HV
-        lda SC_STORE+P_BWINS+1
-        sta ST_HV+1
         lda #0
+        sta ST_HV+1
         sta ST_HV+2
         jsr player_slot
         ldx #<SC_STORE
@@ -530,7 +581,7 @@ _b7     lda #4
         jsr api_store_put
         jsr get_player          ; the hall of fame: bonus wins, bonus cash
         lda SC_STORE+P_BWINS
-        ldy SC_STORE+P_BWINS+1
+        ldy #0
         jsr hv16
         lda #9
         ldx #2

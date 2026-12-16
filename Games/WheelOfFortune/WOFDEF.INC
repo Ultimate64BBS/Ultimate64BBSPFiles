@@ -103,8 +103,8 @@ R_JP        = ST_REC+12         ; the jackpot (16 bit)
 ; R_FL bits: 0 cash letter found, 1 wheel $1000, 2 jackpot game, 3 jackpot spot removed, 7 the puzzle was solved (the game record is dead)
 ; store records: 0 game, 1 counters (1 ring of winners, 2 ring of bonus winners, 3-4 next bonus puzzle, 5-6 puzzles played),
 ; 2 last winner, 3 last player, 4 last bonus winner, 5-10 hall of fame, 16..47 players, 48..55 bonus winners, 56..63 winners
-; player record: 0 used, 1-2 wins, 3-5 money won (24 bit, below 1,000,000), 6 millions, 7 bonus millions, 8-9 bonus wins,
-;   10-12 bonus money (24 bit), 13-14 games started, 15 bankers, 16..28 handle (12 characters), 29-31 date of the last million
+; player record: 0 used, 1-2 wins, 3-5 money won (24 bit, below 1,000,000), 6 millions, 7 bonus millions, 8 bonus wins (up to 255), 9 round cash in $50 (kept between turns),
+;   10-12 bonus money (24 bit), 13-14 games started, 15 bankers (low half) and free spins (high half), 16..28 handle (12 characters), 29-31 date of the last million
 P_WINS      = 1
 P_MONEY     = 3
 P_MILLS     = 6

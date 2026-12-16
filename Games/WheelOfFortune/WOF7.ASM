@@ -21,7 +21,11 @@ _f2     cmp #2
         bne _f3
         jsr bonuslist
         jmp done
-_f3     jsr millist
+_f3     cmp #3
+        bne _f4
+        jsr millist
+        jmp done
+_f4     jsr pet_list            ; 4: the PETSCII lists (Y = 0 high scores, 1 your stats, 2 all scores, 3 last winners, 4 bonus winners, 5 millionaires)
 done    jsr o_flush
         clc
         lda #0
@@ -35,14 +39,23 @@ pf_input
         .include "WOFOUT.INC"
 
 
+
 ; says: the host's line over a list: AY = the text after "Ryan says, "
 says    pha
         tya
         pha
-        lda #<p_cls
+        lda ST_BRD
+        cmp #2
+        bne _sa
+        jsr o_flush             ; PETSCII: clear, mixed case set
+        lda #<pl_cls
+        ldy #>pl_cls
+        jsr api_print
+        jmp _sb
+_sa     lda #<p_cls
         ldy #>p_cls
         jsr o_s
-        lda #<p_says
+_sb     lda #<p_says
         ldy #>p_says
         jsr o_s
         pla
@@ -111,15 +124,13 @@ ystats  ldx #0
         lda #<p_ys
         ldy #>p_ys
         jsr says
-        lda #<p_y1
-        ldy #>p_y1
-        jsr o_s
+        ldx #0
+        jsr ysx
         lda ST_WINS
         ldy ST_WINS+1
         jsr o_numw
-        lda #<p_y2
-        ldy #>p_y2
-        jsr o_s
+        ldx #2
+        jsr ysx
         lda ST_WINS
         sta ST_MV
         lda ST_WINS+1
@@ -134,9 +145,8 @@ ystats  ldx #0
         lda #<p_pc
         ldy #>p_pc
         jsr o_s
-        lda #<p_y3
-        ldy #>p_y3
-        jsr o_s
+        ldx #4
+        jsr ysx
         lda ST_TOTAL
         sta ST_HV
         lda ST_TOTAL+1
@@ -144,14 +154,12 @@ ystats  ldx #0
         lda ST_TOTAL3
         sta ST_HV+2
         jsr o_m24
-        lda #<p_y4
-        ldy #>p_y4
-        jsr o_s
+        ldx #6
+        jsr ysx
         lda ST_BANKS
         jsr yesno
-        lda #<p_y4b
-        ldy #>p_y4b
-        jsr o_s
+        ldx #8
+        jsr ysx
         lda #0                  ; the number of the puzzle being played: shard * 200 + line + 1
         sta ST_MV
         sta ST_MV+1
@@ -177,21 +185,18 @@ _y2a    inc ST_MV
 _y2b    lda ST_MV
         ldy ST_MV+1
         jsr o_numw
-        lda #<p_y5
-        ldy #>p_y5
-        jsr o_s
+        ldx #10
+        jsr ysx
         lda ST_PLAYED
         ldy ST_PLAYED+1
         jsr o_numw
-        lda #<p_y6
-        ldy #>p_y6
-        jsr o_s
+        ldx #12
+        jsr ysx
         lda ST_FREE
         ldy #0
         jsr o_numw
-        lda #<p_y7
-        ldy #>p_y7
-        jsr o_s
+        ldx #14
+        jsr ysx
         lda ST_MILLS
         jsr yesno
         lda #<p_nl
@@ -303,6 +308,272 @@ _a9     inc ST_LC
         rts
 
 ; ---------------- text
+; ---------------------------------------------------------------- the PETSCII lists (40 columns, the mixed case set)
+
+; ysx: X = 2 * the number of a line of your stats: its text (the PETSCII board has the short ones)
+ysx     ldy ST_BRD
+        cpy #2
+        beq _yp
+        lda ya,x
+        ldy ya+1,x
+        jmp o_s
+_yp     txa                     ; the PETSCII board: a line, the label, a colon
+        pha
+        lda #<q_pre
+        ldy #>q_pre
+        jsr o_s
+        pla
+        tax
+        lda yp,x
+        ldy yp+1,x
+        jsr o_s
+        lda #<q_suf
+        ldy #>q_suf
+        jmp o_s
+ya      .word p_y1, p_y2, p_y3, p_y4, p_y4b, p_y5, p_y6, p_y7
+yp      .word q_y1, q_y2, q_y3, q_y4, q_y4b, q_y5, q_y6, q_y7
+
+; pet_list: Y = the list; a key goes back to the menu afterwards (ST_KEYS 12)
+pet_list
+        cpy #0
+        bne _pl1
+        lda #5                  ; the high scores are part 5's
+        ldx #5
+        ldy #0
+        jmp api_part
+_pl1    cpy #1
+        bne _pl2
+        jsr ystats
+        jmp pl_end
+_pl2    cpy #2
+        bne _pl3
+        jsr pet_all
+        jmp pl_end
+_pl3    cpy #5
+        bne _pl4
+        jsr pet_mill
+        jmp pl_end
+_pl4    tya                     ; 3 the last winners, 4 the bonus winners
+        sec
+        sbc #3
+        jsr pet_win
+pl_end  lda #12
+        sta ST_KEYS
+        lda #<pl_fin
+        ldy #>pl_fin
+        jmp o_s
+
+pet_all lda #<pt_all
+        ldy #>pt_all
+        jsr says
+        lda #<pt_ah
+        ldy #>pt_ah
+        jsr o_s
+        lda #0
+        sta ST_LD
+        lda #16
+        sta ST_LC
+_pa1    lda ST_LC
+        ldx #<SC_STORE
+        ldy #>SC_STORE
+        jsr api_store_get
+        bcs _pa9
+        lda SC_STORE
+        beq _pa9
+        lda ST_LD
+        cmp #19                 ; (the screen has no more rows)
+        bcs _pa9
+        inc ST_LD
+        lda #<p_c1
+        ldy #>p_c1
+        jsr o_s
+        lda #15
+        sta ST_W
+        lda #<(SC_STORE+P_HANDLE)
+        ldy #>(SC_STORE+P_HANDLE)
+        jsr o_fs
+        lda #5
+        sta ST_W
+        lda SC_STORE+1
+        ldy SC_STORE+2
+        jsr o_numw
+        lda #'$'
+        jsr o_a
+        lda #0
+        sta ST_W
+        lda SC_STORE+P_MONEY
+        sta ST_HV
+        lda SC_STORE+P_MONEY+1
+        sta ST_HV+1
+        lda SC_STORE+P_MONEY+2
+        sta ST_HV+2
+        jsr o_m24
+        lda #<p_nl
+        ldy #>p_nl
+        jsr o_s
+_pa9    inc ST_LC
+        lda ST_LC
+        cmp #48
+        bcc _pa1
+        rts
+
+pet_mill
+        lda #<pt_mil
+        ldy #>pt_mil
+        jsr says
+        lda #<pt_mh
+        ldy #>pt_mh
+        jsr o_s
+        lda #0
+        sta ST_LD
+        lda #16
+        sta ST_LC
+_pm1    lda ST_LC
+        ldx #<SC_STORE
+        ldy #>SC_STORE
+        jsr api_store_get
+        bcs _pm9
+        lda SC_STORE
+        beq _pm9
+        lda SC_STORE+P_MILLS
+        ora SC_STORE+P_BMILLS
+        beq _pm9
+        inc ST_LD
+        lda #<p_c1
+        ldy #>p_c1
+        jsr o_s
+        lda #15
+        sta ST_W
+        lda #<(SC_STORE+P_HANDLE)
+        ldy #>(SC_STORE+P_HANDLE)
+        jsr o_fs
+        lda #4
+        sta ST_W
+        lda SC_STORE+P_MILLS
+        ldy #0
+        jsr o_numw
+        lda #6
+        sta ST_W
+        lda SC_STORE+P_BMILLS
+        ldy #0
+        jsr o_numw
+        lda #<p_nl
+        ldy #>p_nl
+        jsr o_s
+_pm9    inc ST_LC
+        lda ST_LC
+        cmp #48
+        bcc _pm1
+        lda ST_LD
+        bne _pm10
+        lda #<p_noml
+        ldy #>p_noml
+        jmp o_s
+_pm10   rts
+
+; pet_win: A = 0 the last winners (records 56..63, the counter in record 1 byte 1), 1 the bonus puzzle winners (48..55, byte 2)
+pet_win sta ST_LD
+        lda #<pt_las
+        ldy #>pt_las
+        ldx ST_LD
+        beq _w00
+        lda #<pt_bon
+        ldy #>pt_bon
+_w00    jsr says
+        lda #1
+        ldx #<SC_STORE
+        ldy #>SC_STORE
+        jsr api_store_get
+        lda #0
+        bcs _w0
+        lda SC_STORE
+        beq _w0
+        lda SC_STORE+1
+        ldx ST_LD
+        beq _w0
+        lda SC_STORE+2
+_w0     sta ST_LP
+        lda #1
+        sta ST_LC
+_w1     lda ST_LP
+        sec
+        sbc ST_LC
+        and #7
+        clc
+        adc #56
+        ldx ST_LD
+        beq _w2
+        sec
+        sbc #8
+_w2     ldx #<SC_STORE
+        ldy #>SC_STORE
+        jsr api_store_get
+        bcs _w9
+        lda SC_STORE
+        beq _w9
+        lda #<p_c1
+        ldy #>p_c1
+        jsr o_s
+        lda #15
+        sta ST_W
+        lda #<(SC_STORE+10)
+        ldy #>(SC_STORE+10)
+        jsr o_fs
+        lda #<p_c2
+        ldy #>p_c2
+        jsr o_s
+        lda #17
+        sta ST_W
+        jsr o_date
+        lda ST_LD
+        beq _w3
+        lda #'$'
+        jsr o_a
+        lda #0
+        sta ST_W
+        lda SC_STORE+6
+        ldy SC_STORE+7
+        jsr o_money
+_w3     lda #<p_nl
+        ldy #>p_nl
+        jsr o_s
+        lda #0
+        sta ST_K
+        jsr winner_puzzle
+        lda #<p_lwp
+        ldy #>p_lwp
+        jsr o_s
+        lda #<WP
+        ldy #>WP
+        jsr o_s
+        lda #<p_nl
+        ldy #>p_nl
+        jsr o_s
+_w9     inc ST_LC
+        lda ST_LC
+        cmp #6                  ; the newest five
+        bcc _w1
+        rts
+
+pl_cls  .byte $93, $0E, 0
+pl_fin  .text CY,"n1", CY,"c6", " Press a key", 0
+pt_all  .text "All scores", 0
+pt_mil  .text "Millionaires", 0
+pt_las  .text "Last winners", 0
+pt_bon  .text "Bonus winners", 0
+pt_ah   .text CY,"n1", CY,"cf", "Handle         Wins Money", CY,"n1", 0
+pt_mh   .text CY,"n1", CY,"cf", "Millionaire    Reg Bonus", CY,"n1", 0
+q_pre   .text CY,"n1", CY,"ce", " ", 0
+q_suf   .text ": ", CY,"cb", 0
+q_y1    .text "Games won", 0
+q_y2    .text "Win percentage", 0
+q_y3    .text "Dollars won", 0
+q_y4    .text "All time best player", 0
+q_y4b   .text CY,"n1", "Puzzle number", 0
+q_y5    .text "Games played", 0
+q_y6    .text "Free spins held", 0
+q_y7    .text "Regular millionaire", 0
+
 p_ys    .text "Here are your stats", 0
 p_y1    .text CY,"n1", CY,"ce", "  Total Number of Games You Have Won", CY,"c9", ": ", CY,"cb", 0
 p_y2    .text CY,"n1", CY,"c6", "  Percentage of Times You've Won the Game", CY,"c9", ": ", CY,"cd", 0

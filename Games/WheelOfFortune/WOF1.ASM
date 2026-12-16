@@ -17,7 +17,10 @@ pf_enter
         lda #0
         rts
 _f0     jmp show_board_ansi
-_f2     lda #<m_menu            ; function 2: the main menu box (WOFMENU.INC), a line at a time
+_f2     lda ST_BRD              ; (the PETSCII board's menu is part 7's)
+        cmp #2
+        beq _f2x
+        lda #<m_menu            ; function 2: the main menu box (WOFMENU.INC), a line at a time
         sta ST_T2
         lda #>m_menu
         sta ST_T3
@@ -47,7 +50,8 @@ _m2     iny
         pla
         sta ST_T2
         jmp _m1
-_m9     clc
+_m9
+_f2x    clc
         lda #0
         rts
 

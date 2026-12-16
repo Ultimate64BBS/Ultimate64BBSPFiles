@@ -234,13 +234,7 @@ _bank   lda #1
 _ask    ldx ST_FREE
         beq _noask
         jsr say
-        lda #<s_useq            ; a free spin saves the turn: ask
-        ldy #>s_useq
-        jsr say
-        lda #3
-        sta ST_KEYS
-        lda #1
-        jsr api_mode
+        jsr ask_use             ; a free spin saves the turn: ask
         jmp _fin
 _noask  lda #0                  ; no free spin: it counts at once
         sta ST_T1
@@ -511,9 +505,34 @@ f_ask
 _an     jsr apply_pend
         jmp done
 
-; apply_pend: the bad spot counts: Bankrupt takes the round cash, Lose Turn just ends the turn
+; ask_use: "Use a FREE SPIN?" (the answer comes as ST_KEYS 3)
+ask_use lda ST_BRD
+        cmp #2
+        bne _au
+        lda #3                  ; the PETSCII board: the question on its own row (22) of the message box
+        ldx #9
+        ldy #1
+        jsr api_part
+_au     lda #<s_useq
+        ldy #>s_useq
+        jsr say
+        lda #3
+        sta ST_KEYS
+        lda #1
+        jmp api_mode
+
+; miss: a wrong letter, vowel or answer ends the turn, unless a free spin saves it
+miss    lda #3
+        sta ST_PEND
+        lda ST_FREE
+        beq apply_pend
+        jmp ask_use
+
+; apply_pend: the bad spot counts: Bankrupt takes the round cash; the turn is over (ST_PHASE 2: the main part ends it)
 apply_pend
         lda ST_PEND
+        cmp #3
+        beq _ap3
         cmp #1
         bne _ap2
         lda #0
@@ -527,9 +546,15 @@ _ap2    lda #<s_lose2
 _ap9    pha
         lda #0
         sta ST_PEND
+        lda #2
         sta ST_PHASE
         pla
         jmp say
+_ap3    lda #0
+        sta ST_PEND
+        lda #2
+        sta ST_PHASE
+        rts
 
 add_free
         lda ST_FREE
@@ -563,6 +588,7 @@ _c2     lda #0
         lda ST_COUNT
         bne _c3
         jsr say_no
+        jsr miss
         jmp _c9
 _c3     jsr times               ; ST_MV = value * count
         jsr add_mv
@@ -645,12 +671,17 @@ _v5     lda ST_FVS
         lda ST_CASH+1
         sbc #0
         sta ST_CASH+1
-_v6     lda #0
+_v6     lda ST_FVS              ; (a wrong free vowel does not end the turn)
+        sta ST_T1
+        lda #0
         sta ST_FVS
         lda ST_COUNT
         bne _v7
         jsr say_no
-        jmp after_guess
+        lda ST_T1
+        bne _v6a
+        jsr miss
+_v6a    jmp after_guess
 _v7     lda #<s_vyes1
         ldy #>s_vyes1
         jsr say
@@ -761,7 +792,8 @@ _snm    lda #0
         lda #<s_jgone
         ldy #>s_jgone
         jsr say2
-_snm2   jmp done
+_snm2   jsr miss
+        jmp done
 _smatch lda #0
         sta ST_WL
         jsr win

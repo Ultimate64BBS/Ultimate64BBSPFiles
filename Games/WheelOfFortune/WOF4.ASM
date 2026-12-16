@@ -30,12 +30,26 @@ _f3     cmp #3
 _f4     cmp #4
         bne _f5
         jmp w_init              ; the PETSCII wheel (WOFSPN.INC)
+_f6     lda #0                  ; function 6: the door is in use by another caller, then the prompt
+        sta ST_OX
+        lda #<p_busy
+        ldy #>p_busy
+        ldx ST_BRD
+        cpx #2
+        bne _b1
+        lda #<p_busy40
+        ldy #>p_busy40
+_b1     jsr o_s
+        jsr o_flush
+        jmp f_prompt
 _f5     cmp #5
         bne _f7
         jmp w_tick
 _f7     cmp #7
-        bne _fx
+        bne _f6x
         jmp w_rest
+_f6x    cmp #6
+        beq _f6
 _fx     clc
         lda #0
         rts
@@ -51,7 +65,13 @@ pf_input
 ; ---------------------------------------------------------------- the menu
 
 ; f_menu: who played last, then the prompt
-f_menu  lda #0
+f_menu  lda ST_BRD
+        cmp #2
+        bne _fm0
+        lda #5                  ; the PETSCII board: the whole menu screen is part 5's (function 3)
+        ldx #3
+        bne pk_call                 ; (X <> 0)
+_fm0    lda #0
         sta ST_OX
         lda #<p_lp
         ldy #>p_lp
@@ -73,7 +93,24 @@ _fm2    jsr o_s
         jmp f_prompt
 
 f_prompt
+        lda ST_BRD
+        cmp #2
+        bne fp0_
+        lda ST_DOC              ; the instructions were left with Q: the whole menu again
+        beq _fpp
         lda #0
+        sta ST_DOC
+        lda #5
+        ldx #3
+        bne pk_call
+_fpp    lda #5                  ; the PETSCII prompt (part 5, function 4)
+        ldx #4
+pk_call     ldy #0
+        jsr api_part
+        clc
+        lda #0
+        rts
+fp0_    lda #0
         sta ST_OX
         lda #<p_prompt
         ldy #>p_prompt
@@ -94,12 +131,15 @@ back    jsr o_flush
         jmp f_prompt
 
 ; f_key: A = the key
-f_key   cmp #'a'
+f_key
+_fk0    cmp #'a'
         bcc _k0
         cmp #'z'+1
         bcs _k0
         and #$DF
-_k0     ldx #0
+_k0     cmp #'!'
+        beq dbgb
+        ldx #0
 _k1     cmp keys,x
         beq _k2
         inx
@@ -108,7 +148,22 @@ _k1     cmp keys,x
         clc
         lda #3                  ; not a menu key
         rts
-_k2     pha
+_k2     lda ST_BRD              ; the PETSCII board: the lists have their own pages (part 7, function 4)
+        cmp #2
+        bne _k2a
+        cpx #7
+        bcs _kr                 ; ? and the rest: the menu again
+        cpx #6
+        beq _k8                 ; I: the instructions
+        txa
+        tay
+        lda #7
+        ldx #4
+        jsr api_part
+        clc
+        lda #0
+        rts
+_k2a    pha
         lda #0
         sta ST_OX
         pla
@@ -138,14 +193,17 @@ _k8     cpx #6
         bne _k9
         lda #0
         sta ST_DOC
+        lda ST_BRD              ; (f_docs clears the screen itself on the PETSCII board)
+        cmp #2
+        beq _k8b
         lda #<p_cls
         ldy #>p_cls
         jsr o_s
         jsr o_flush
-        jmp f_docs
+_k8b    jmp f_docs
 _k9     cpx #9
         bcs _ka
-        clc                     ; ? and / draw the menu again
+_kr     clc                     ; ? and / draw the menu again
         lda #2
         rts
 _ka     lda #<p_soon            ; V U M 2: not built yet
@@ -155,6 +213,31 @@ _ka     lda #<p_soon            ; V U M 2: not built yet
 
 keys    .text "HYALBSI?/VUM2"
 keys_n  = 13
+
+; dbgb: the debug way into the bonus round (ANSI): the key ! at the menu, only while the file DEBUG.TXT is in the PFile's folder
+dbgb    ldx ST_BRD
+        cpx #1
+        bne dbgx
+        ldx #9
+dbg1    lda s_dbg,x
+        sta PF_SCRATCH,x
+        dex
+        bpl dbg1
+        jsr api_read_own
+        bcs dbgx
+        lda #9
+        sta ST_KEYS
+        lda #5
+        ldx #0
+        ldy #0
+        jsr api_part            ; the offer of the bonus round, as after a win
+        clc
+        lda #0
+        rts
+dbgx    clc
+        lda #3                  ; not a menu key
+        rts
+s_dbg   .text "DEBUG.TXT", 0
 
 ; ---------------------------------------------------------------- common
 
@@ -385,7 +468,22 @@ _da8    clc
 _da9    sec
         rts
 
-f_docs  ldx #0
+f_docs  lda ST_BRD
+        cmp #2
+        bne _d00
+        lda ST_DOC              ; PETSCII: $FF = the text was shown to the end: the menu again
+        cmp #$FF
+        bne _dpc
+        lda #0
+        sta ST_DOC
+        lda #5
+        ldx #3
+        bne pk_call
+_dpc    jsr o_flush
+        lda #<pcl
+        ldy #>pcl
+        jsr api_print           ; a clean page in the mixed case set
+_d00    ldx #0
 _d0     lda s_docs,x
         sta PF_SCRATCH,x
         beq _d1
@@ -404,7 +502,11 @@ _dsk    lda ST_LC
         dec ST_LC
         jmp _dsk
 _dsh    lda #18
-        sta ST_LC
+        ldx ST_BRD
+        cpx #2
+        bne _dsp
+        lda #10                 ; (a line of the text is two rows on 40 columns)
+_dsp    sta ST_LC
 _dln    lda ST_LC
         beq _dmore
         jsr dl_len
@@ -441,11 +543,23 @@ _dmore  lda #<p_more
         clc
         lda #1
         rts
-_dend   lda #0
+_dend   lda ST_BRD
+        cmp #2
+        bne _de0
+        lda #$FF                ; PETSCII: the end; the next key shows the menu
+        sta ST_DOC
+        lda #<p_more
+        ldy #>p_more
+        jsr api_mci
+        clc
+        lda #1
+        rts
+_de0    lda #0
         sta ST_OX
         jmp f_prompt
 
 s_docs  .text "DOCS.TXT", 0
+pcl     .byte $93, $0E, 0
 s_noone .text "No One", 0
 
 ; ---------------------------------------------------------------- text
@@ -457,7 +571,7 @@ p_says2 .text " ", CY,"cd", 0
 p_prompt .text CY,"n1", CY,"cb", "Menu", CY,"c9", ": ", CY,"cf", ">>>--", CY,"ca", "2", CY,"cf", ",", CY,"ce", "U", CY,"cf", ",", CY,"ca", "H", CY,"cf", ",", CY,"ce", "Y", CY,"cf", ",", CY,"ca", "A", CY,"cf", ",", CY,"ce", "P", CY,"cf", ",", CY,"ca", "L", CY,"cf", ","
          .text CY,"ce", "B", CY,"cf", ",", CY,"ca", "V", CY,"cf", ",", CY,"ce", "S", CY,"cf", ",", CY,"ca", "I", CY,"cf", ",", CY,"cd", "Q", CY,"cf", ",", CY,"cb", "?", CY,"cf", "=", CY,"cb", "Menu", CY,"cf", "--> ", 0
 p_lp    .text "      ", CY,"c6", "The Last Player Was", CY,"c9", ": ", CY,"ca", 0
-p_soon  .text CY,"n1", CY,"c9", "That is not built yet.", CY,"n1", 0
+p_soon  .text CY,"n1", CY,"c9", "Not built yet.", CY,"n1", 0
 p_more  .text CY,"n1", CY,"c6", "More: ", CY,"ca", "any key", CY,"c6", ", ", CY,"cd", "Q", CY,"c6", " quits ", 0
 p_hofs  .text "Here are the ", CY,"cf", "High Scores", 0
 p_lw    .text "Here are the ", CY,"ce", "Last 8 Winners", 0
@@ -481,3 +595,6 @@ p_lwh   .text CY,"n1", "  ", CY,"cf", "Who Solved It!", "                ", CY,"
 p_lwp   .text "  ", CY,"cd", 0
 p_c1    .text CY,"ca", 0
 p_c2    .text CY,"cb", 0
+
+p_busy   .text 27, "[1A", 27, "[1G", 27, "[2K", 25, "c1", "Sorry, another caller is playing. Try again soon.", 0   ; replaces the prompt line; the prompt comes back under it
+p_busy40 .text CY, "n1", CY, "c1", "someone else is playing.", CY, "n1", 0

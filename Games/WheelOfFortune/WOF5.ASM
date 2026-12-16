@@ -22,8 +22,26 @@ pf_enter
         bne _k
         jmp f_offer
 _k      cmp #1
-        bne stay
+        bne _k2
         jmp f_key
+_k2     cmp #2                  ; 2 the PETSCII status page, 3 the PETSCII main menu, 4 its prompt
+        bne _k3
+        jsr pet_page
+        jmp pdone
+_k3     cmp #3
+        bne _k4
+        jsr pet_menu
+        jmp pdone
+_k4     cmp #4
+        bne _k5
+        jsr pet_prompt
+        jmp pdone
+_k5     cmp #5                  ; 5 the PETSCII high scores
+        bne stay
+        jsr pet_hof
+pdone   clc
+        lda #0
+        rts
 
 stay    clc
         lda #0
@@ -65,6 +83,388 @@ _sc5    lda PTR
 s_bonus .text "BONUS.TXT", 0
 
         .include "WOFOUT.INC"
+
+; ---------------------------------------------------------------- the PETSCII screens (status page, main menu)
+
+; o_l: A = a character, a letter in lower case (the upper case set of the PETSCII board shows it as a capital); o_ls: AY = a text ended by 0
+o_l     cmp #'A'
+        bcc _ol
+        cmp #'Z'+1
+        bcs _ol
+        ora #$20
+_ol     jmp o_a
+
+o_ls    sta ST_PL
+        sty ST_PH
+        lda #0
+        sta ST_IY
+_ls1    lda ST_PL
+        sta PTR
+        lda ST_PH
+        sta PTR+1
+        ldy ST_IY
+        lda (PTR),y
+        beq _ls2
+        jsr o_l
+        inc ST_IY
+        jmp _ls1
+_ls2    rts
+
+pet_page
+        lda #<pg_pcls
+        ldy #>pg_pcls
+        jsr api_print
+        lda #<pg_name           ; the frame, the title and the labels (STATUS.P40 / STATUS.P80 from mkstat.py)
+        ldy #>pg_name
+        jsr api_show
+        lda #0
+        sta ST_OX
+        lda #2                  ; the last winner and what he won
+        jsr get_rec
+        lda #7
+        ldx #16
+        jsr pg_at
+        lda #<pg_cw
+        ldy #>pg_cw
+        jsr o_s
+        lda #<(SC_STORE+10)
+        ldy #>(SC_STORE+10)
+        jsr o_ls
+        lda #8
+        ldx #16
+        jsr pg_at
+        lda #<pg_cy
+        ldy #>pg_cy
+        jsr o_s
+        lda #0
+        sta ST_W
+        lda SC_STORE+6
+        ldy SC_STORE+7
+        jsr o_money
+        lda #3                  ; the last player
+        jsr get_rec
+        lda #10
+        ldx #16
+        jsr pg_at
+        lda #<pg_cw
+        ldy #>pg_cw
+        jsr o_s
+        lda SC_STORE
+        beq _pp0
+        lda #<(SC_STORE+1)
+        ldy #>(SC_STORE+1)
+        jmp _pp1
+_pp0    lda #<pg_none
+        ldy #>pg_none
+_pp1    jsr o_ls
+        lda #12                 ; the category
+        ldx #16
+        jsr pg_at
+        lda #<pg_cc
+        ldy #>pg_cc
+        jsr o_s
+        ldy #0
+_pp2    lda ST_CACHE,y
+        beq _pp3
+        cmp #'|'
+        beq _pp3
+        sty ST_LEN
+        jsr o_l
+        ldy ST_LEN
+        iny
+        bne _pp2
+_pp3    ldx #0                  ; the puzzle: its length (X), so that it can stand in the middle
+        ldy #0
+_pq1    lda ST_CACHE,y
+        beq _pq3
+        iny
+        cmp #'|'
+        bne _pq1
+_pq2    lda ST_CACHE,y
+        beq _pq3
+        inx
+        iny
+        bne _pq2
+_pq3    stx ST_T1
+        lda #40
+        sec
+        sbc ST_T1
+        bcs _pq4
+        lda #0
+_pq4    lsr
+        tax
+        lda #17                 ; a letter not called yet is a -
+        jsr pg_at
+        lda #<pg_cb
+        ldy #>pg_cb
+        jsr o_s
+        ldy #0
+_pp4    lda ST_CACHE,y
+        beq _pp9
+        iny
+        cmp #'|'
+        bne _pp4
+_pp5    lda ST_CACHE,y
+        beq _pp9
+        sty ST_LEN
+        sta ST_T1
+        cmp #'A'
+        bcc _pp6
+        cmp #'Z'+1
+        bcs _pp6
+        jsr letter_called
+        bcs _pp6
+        lda #'-'
+        sta ST_T1
+_pp6    lda ST_T1
+        jsr o_l
+        ldy ST_LEN
+        iny
+        bne _pp5
+_pp9    lda #21
+        ldx #0
+        jsr pg_at
+        lda #<pg_pa
+        ldy #>pg_pa
+        jsr o_s
+        jsr o_flush
+        clc
+        lda #0
+        rts
+
+; pg_at: A = row, X = column of the 40 column screen (the 80 column one stands 20 columns in): the cursor there
+pg_at   sta ST_T2
+        txa
+        ldx ST_WIDE
+        beq _at0
+        clc
+        adc #20
+_at0    sta ST_T3
+        jsr o_flush             ; (what is queued goes first; the moves are sent as they are, not through the MCI)
+        ldx #0
+        lda #$13
+        sta SC_BUF,x
+        inx
+_at1    lda ST_T2
+        beq _at2
+        lda #$11
+        sta SC_BUF,x
+        inx
+        dec ST_T2
+        jmp _at1
+_at2    lda ST_T3
+        beq _at3
+        lda #$1D
+        sta SC_BUF,x
+        inx
+        dec ST_T3
+        jmp _at2
+_at3    lda #0
+        sta SC_BUF,x
+        lda #<SC_BUF
+        ldy #>SC_BUF
+        jmp api_print
+
+letter_called
+        sta ST_IDX
+        txa
+        pha
+        tya
+        pha
+        lda ST_IDX
+        sec
+        sbc #'A'
+        sta ST_IDX
+        lsr
+        lsr
+        lsr
+        tax
+        lda ST_REC+3,x
+        sta ST_TMPM
+        lda ST_IDX
+        and #7
+        tay
+        lda ST_TMPM
+_lc1    cpy #0
+        beq _lc2
+        lsr
+        dey
+        bne _lc1
+_lc2    and #1
+        cmp #1
+        pla
+        tay
+        pla
+        tax
+        rts
+
+; pet_menu: the main menu (MENU.P40 / MENU.P80 from mkmenu.py, then the last player and the prompt); pet_prompt: the prompt alone
+pet_menu
+        lda #<pg_pcls           ; clear, upper case set
+        ldy #>pg_pcls
+        jsr api_print
+        lda #<pm_name
+        ldy #>pm_name
+        jsr api_show
+        lda #0
+        sta ST_OX
+        jsr pm_pad
+        lda #3                  ; who played last, in the middle of row 18
+        jsr get_rec
+        lda SC_STORE
+        beq _pm0
+        lda #<(SC_STORE+1)
+        ldy #>(SC_STORE+1)
+        jmp _pm1
+_pm0    lda #<pg_none
+        ldy #>pg_none
+_pm1    sta PTR
+        sty PTR+1
+        ldy #0
+_pm2    lda (PTR),y
+        beq _pm3
+        iny
+        bne _pm2
+_pm3    sty ST_T1
+        lda #27                 ; 40 - "last player: " (13) - the name, then half of it
+        sec
+        sbc ST_T1
+        bcs _pm4
+        lda #0
+_pm4    lsr
+        tax
+        lda PTR
+        pha
+        lda PTR+1
+        pha
+        lda #18
+        jsr pg_at
+        lda #<pm_lp
+        ldy #>pm_lp
+        jsr o_s
+        pla
+        tay
+        pla
+        jsr o_ls
+pet_prompt
+        lda #<pm_nl
+        ldy #>pm_nl
+        jsr o_s
+        jsr pm_pad
+        lda #<pm_pr
+        ldy #>pm_pr
+        jsr o_s
+        jsr o_flush
+        clc
+        lda #0
+        rts
+
+; pm_pad: the 80 column PETSCII board draws 20 columns in
+pm_pad  lda ST_WIDE
+        beq _pd
+        lda #20
+        jmp o_pad
+_pd     rts
+
+pg_pcls .byte $93, $8E, 0
+pg_cw   .text CY,"cf",0
+pg_cy   .text CY,"ce","$",0
+pg_cc   .text CY,"ce",0
+pg_cb   .text CY,"cb",0
+pg_pa   .text CY,"c6","play wheel of fortune now? (y/n) ",0
+pg_name .text "STATUS", 0
+pg_none .text "No One", 0
+pm_name .text "MENU", 0
+pm_nl   .text CY,"n1",CY,"n1",0
+pm_lp   .text CY,"cb","last player: ",CY,"cf",0
+pm_pr   .text CY,"ce","[",CY,"ca","menu",CY,"ce","] ",CY,"cf","p,q,h,y,a,l,b,s,i,?-> ",0
+
+; pet_hof: the high scores on the PETSCII board (part 7 hands them here): the records 5..10 of the store, a key goes back to the menu
+ST_LC   = ST+246
+pet_hof lda #<ph_cls
+        ldy #>ph_cls
+        jsr api_print
+        lda #<ph_t
+        ldy #>ph_t
+        jsr o_s
+        lda #0
+        sta ST_LC
+_hf1    ldx ST_LC
+        lda hrr,x
+        ldx #<SC_STORE
+        ldy #>SC_STORE
+        jsr api_store_get
+        bcs _hf0
+        lda SC_STORE
+        bne _hf2
+_hf0    ldx #6                  ; nobody yet
+_hf0a   lda pg_none,x
+        sta SC_STORE+5,x
+        dex
+        bpl _hf0a
+        lda #0
+        sta SC_STORE+1
+        sta SC_STORE+2
+        sta SC_STORE+3
+_hf2    lda #<ph_pre
+        ldy #>ph_pre
+        jsr o_s
+        lda ST_LC
+        asl
+        tax
+        lda hl,x
+        ldy hl+1,x
+        jsr o_s
+        lda #<ph_suf
+        ldy #>ph_suf
+        jsr o_s
+        lda #15
+        sta ST_W
+        lda #<(SC_STORE+5)
+        ldy #>(SC_STORE+5)
+        jsr o_fs
+        lda #0
+        sta ST_W
+        lda ST_LC
+        and #1
+        bne _hf3
+        lda SC_STORE+1          ; the even ones count games
+        ldy SC_STORE+2
+        jsr o_numw
+        jmp _hf4
+_hf3    lda #'$'                ; the odd ones are money
+        jsr o_a
+        lda SC_STORE+1
+        sta ST_HV
+        lda SC_STORE+2
+        sta ST_HV+1
+        lda SC_STORE+3
+        sta ST_HV+2
+        jsr o_m24
+_hf4    inc ST_LC
+        lda ST_LC
+        cmp #6
+        bcc _hf1
+        lda #12                 ; a key leaves
+        sta ST_KEYS
+        lda #<ph_fin
+        ldy #>ph_fin
+        jsr o_s
+        jmp o_flush
+
+hrr     .byte 5, 7, 6, 8, 9, 10
+hl      .word hl0, hl1, hl2, hl3, hl4, hl5
+hl0     .text "Most games played", 0
+hl1     .text "Most money ever", 0
+hl2     .text "Most games won", 0
+hl3     .text "Most money in 1 game", 0
+hl4     .text "Most bonus games", 0
+hl5     .text "Most bonus cash", 0
+ph_cls  .byte $93, $0E, 0
+ph_t    .text CY,"n1", CY,"cf", " The high scores", 0
+ph_pre  .text CY,"n1", CY,"n1", CY,"ce", " ", 0
+ph_suf  .text CY,"n1", CY,"cb", " ", 0
+ph_fin  .text CY,"n1", CY,"n1", CY,"c6", " Press a key", 0
 
 ; ---------------------------------------------------------------- the offer
 
