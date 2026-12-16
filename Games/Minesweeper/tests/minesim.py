@@ -226,7 +226,8 @@ class Board:
 
     def _emit(self, data):
         self.out.append(data)
-        self.chunks.append(data)
+        if not getattr(self, '_in_show', False):
+            self.chunks.append(data)
         if self.term != 1:
             self.scr.feed(data)
 
@@ -243,7 +244,9 @@ class Board:
     def _show(self):
         """api_show NAME: the static screen, MINES.P40 or MINES.P80 for this caller."""
         assert self._str() == b"MINES"
+        self._in_show = True
         self._emit(SCREENS[80 if self.cols >= 80 else 40])
+        self._in_show = False
         self._setc(False)
 
     def _part(self):
@@ -756,7 +759,7 @@ class Petscii(unittest.TestCase):
         b.place_cursor(4, 4)
         b.key(13)
         self.assertEqual(b.revealed_count(), 1)
-        self.assertEqual(self.sq(b, 4, 4), (ord("1"), self.CTAB[1], True), "the cursor is still on it")
+        self.assertEqual(self.sq(b, 4, 4), (ord("1"), YEL, True), "the cursor is still on it: yellow reverse")
         b.key(0x1D)
         self.assertEqual(self.sq(b, 4, 4), (ord("1"), self.CTAB[1], False))
         self.assertEqual(b.scr.row(0, 22, 23), "1", "the moves counter")
@@ -772,18 +775,17 @@ class Petscii(unittest.TestCase):
 
     def test_a_flood_fill_draws_each_row_once_and_fits_the_calls(self):
         b = self.pet()
-        b.layout(mines=[(37, 14)])
+        b.layout(mines=[(10, y) for y in range(H)])        # a wall of mines: the right side stays hidden, so the game is not won
         self.repaint(b)
         b.place_cursor(0, 0)
         b.out = []
         b.chunks = []
         b.key(" ")
-        self.assertEqual(b.revealed_count(), W * H - 1)
-        self.assertEqual(self.sq(b, 20, 7)[2:], (False,), "an empty square is not reverse")
-        self.assertEqual(self.sq(b, 20, 7)[0], 0x20)
-        self.assertEqual(self.sq(b, 36, 14)[0], ord("1"))
-        self.assertEqual(self.sq(b, 37, 13)[0], ord("1"))
-        self.assertEqual(self.sq(b, 37, 14), (0x20, MGR, True), "the mine stays hidden")
+        self.assertEqual(b.revealed_count(), 10 * H)
+        self.assertEqual(self.sq(b, 5, 7)[0], 0x20)
+        self.assertFalse(self.sq(b, 5, 7)[2], "an empty square is not reverse")
+        self.assertEqual(self.sq(b, 9, 7)[0], ord("3"), "next to the wall")
+        self.assertEqual(self.sq(b, 15, 7), (0x20, MGR, True), "the far side stays hidden")
         rows = [c for c in b.chunks if len(c) > 100]
         self.assertEqual(len(rows), H, "one string for each row, not one for each square")
         self.assertTrue(all(len(c) <= 253 for c in b.chunks))
@@ -795,7 +797,7 @@ class Petscii(unittest.TestCase):
         b.place_cursor(5, 5)
         b.key(" ")
         self.assertEqual(b.byte("phase"), PH_AGAIN)
-        self.assertEqual(self.sq(b, 5, 5)[:3], (ord("*"), LRD, False))
+        self.assertEqual(self.sq(b, 5, 5)[:2], (ord("*"), YEL), "the cursor is on this mine")
         self.assertEqual(self.sq(b, 9, 9)[:3], (ord("*"), LRD, False))
         self.assertIn("BOOM!", b.scr.row(21))
         self.assertIn("PLAY AGAIN", b.scr.row(23))

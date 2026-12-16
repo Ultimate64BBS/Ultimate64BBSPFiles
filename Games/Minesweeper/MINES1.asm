@@ -345,7 +345,7 @@ _hd     lda #0
         jsr api_print
         lda #<m_lw2
         ldy #>m_lw2
-        jsr api_print
+        jsr pmsg                ; (a row message: its row byte must not go out raw)
         lda LB1+1
         ldy #0
         jsr api_num

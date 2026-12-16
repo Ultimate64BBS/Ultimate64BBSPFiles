@@ -10,10 +10,12 @@ Status: **v0.2 (beta)**, as shown on the title line.
 
 ## Requirements
 
-- An **ANSI terminal**. Minesweeper is drawn with ANSI colour and cursor positioning. Any other caller
-  (ASCII, PETSCII) is told "Minesweeper needs an ANSI terminal." and sent back. See
-  [Why ANSI only](#why-ansi-only).
-- An 80-column screen (the board is drawn for 80 x 24).
+- An **ANSI terminal** (80 columns, the board is drawn for 80 x 24) **or a PETSCII terminal** (a C64 or C128, or SyncTERM in
+  C64 mode) at **40 or 80 columns**: the PETSCII board uses the upper case set, a thin frame, and colours; at 80 columns it is
+  drawn 20 columns in. An ASCII caller is told "Minesweeper needs an ANSI or PETSCII terminal." and sent back. See
+  [Why ANSI only](#why-ansi-only) for the first design.
+- The PETSCII board needs three more files next to `MINES.PF`: `MINES1.PF` (part 1: the PETSCII screen routines), `MINES.P40` and
+  `MINES.P80` (the static screens, written by `mkmines.py`). Build the part with `pfbuild.py MINES1.asm MINES1`.
 
 ## Install
 
@@ -51,7 +53,7 @@ board and you reveal the squares you think are safe. A revealed square is either
 
 | Key | Action |
 | --- | --- |
-| Arrow keys | move the cursor (it wraps at the edges) |
+| Arrow keys | move the cursor (it wraps at the edges); PETSCII callers: the cursor keys, or `W A S D` and `I J K M` on every terminal |
 | `SPACE` | reveal the square under the cursor |
 | `F` | flag or unflag a hidden square (a flag is a marker, see the rules) |
 | `L` | show the leaderboard (any key returns to the board) |

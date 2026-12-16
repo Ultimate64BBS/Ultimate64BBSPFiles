@@ -1,6 +1,6 @@
 # Minesweeper: a PETSCII mode (plan)
 
-> **Status (2026-12-16): plan agreed, building from step (a).** The owner's answers are in "Decisions" at the end.
+> **Status (2026-12-16): built and deployed; the owner tests it in SyncTERM at 40 and 80 columns.** (Plan agreed, built from step (a).) The owner's answers are in "Decisions" at the end.
 > The ANSI game is `minesweeper.asm` (v0.2 beta, [README.md](README.md)). This plan adds the 40 and 80 column PETSCII board.
 
 ## Goal
