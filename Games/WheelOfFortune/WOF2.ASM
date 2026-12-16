@@ -1137,7 +1137,7 @@ s_onlyv2  .text 25, "c6", "Remember, there are ", 25, "cf", "ONLY VOWELS ", 25, 
 s_consonly .text "Consonants only here (A E I O U are vowels)", 25, "n1", 0
 s_dup     .text "That letter is already called", 25, "n1", 0
 s_no1     .text 25, "C", "C", "Sorry, no ", 0
-s_no2     .text " in the puzzle", 25, "n1", 0
+s_no2     .text " in the puzzle ", 25, "n1", 0
 s_yes1    .text 25, "C", "A", "Yes! There are ", 0
 s_yes2    .text " of them: $", 0
 s_vyes1   .text 25, "C", "A", "Yes, there are ", 0

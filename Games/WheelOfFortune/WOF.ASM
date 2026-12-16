@@ -24,8 +24,13 @@ pf_enter
         jsr api_muf
         jsr set_term
         lda ST_BRD
-        beq start_game          ; (text callers go straight into the game for now)
-        jsr api_origin
+        bne _nt
+        jsr api_origin          ; text callers go straight into the game, but not when the WELCOME screen started this
+        beq start_game
+        clc
+        lda #PF_LEAVE
+        rts
+_nt     jsr api_origin
         bne welcome_enter       ; started by the WELCOME screen: the splash and one question
         jsr load_game           ; the ANSI board first shows the status page of the original Loader
         bcs _err
@@ -839,7 +844,10 @@ key_event
         beq any_key             ; 10: Press any key to continue (after No)
         cpx #11
         beq welcome_key         ; 11: the question after the WELCOME splash
-        cpx #12
+        cpx #13
+        bne _k13
+        jmp start_game          ; 13: the bouncer let the caller in: a key starts the game
+_k13    cpx #12
         beq show_menu           ; 12: the turn is over, a key goes back to the menu
         cpx #9
         beq bonus_key           ; 9: the bonus round
@@ -1605,7 +1613,7 @@ s_ind2    .text "  ", 0
 s_ind4    .text "    ", 0
 s_title   .text 25, "F", "1", 25, "C", "B", "*** Wheel of Fortune ***", 25, "n1", 0
 s_save    .text 27, "[s", 0
-s_later   .text 25, "c6", "No.", 25, "n1", 25, "n1", 25, "ce", "OK then, maybe later. Play at ANY time through PFILES or the WOF command.", 25, "n1", 25, "n1", 25, "c6", "Press any key to continue", 0
+s_later   .text 25, "c6", "No.", 25, "n1", 25, "n1", 25, "ce", "OK then, maybe later. Play any time: PFILES or the WOF command.", 25, "n1", 25, "n1", 25, "c6", "Press any key to continue", 0
 s_quit    .text 25,"n1",25,"c6","You ",25,"cf","really ",25,"c6","wish to ",25,"cb","QUIT",25,"c6","? (",25,"ca","Y",25,"c6","/",25,"cb","n",25,"c6",")",25,"c9",": ",0
 s_turn    .text 25, "C", "E", "Turn over. Press a key", 0
 s_no      .text 25,"cb","No.",25,"n1",0

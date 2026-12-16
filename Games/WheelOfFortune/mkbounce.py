@@ -25,7 +25,7 @@ T = {
 }
 here = os.path.dirname(os.path.abspath(__file__))
 for k, t in T.items():
-    data = (wrap(t) + N + N + c6 + "Press a key" + c9 + ": ").encode("latin1")
+    data = (wrap(t) + N + N + c6 + ("Press a key" if k == "1" else "Press a key to play") + c9 + ": ").encode("latin1")
     for d in (here, os.path.join(here, "out")):
         open(os.path.join(d, "BOUNCE%s.TXT" % k), "wb").write(data)
     print(k, len(data))

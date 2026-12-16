@@ -977,6 +977,7 @@ _m0     sta SC_STORE,x
         ldy #>SC_STORE
         jsr api_store_put
 bo_n    pla
+        pha                     ; (the digit stays on the stack until the end)
         jsr bo_fnm
         lda ST_BRD              ; the PETSCII board: clear, the mixed case set (its menu is in the upper case set)
         cmp #2
@@ -987,10 +988,14 @@ bo_n    pla
 _s1     jsr api_read_own
         bcs _s9
         jsr api_mci
-_s9     lda #0                  ; the door is open again; a key leads back to the menu
+_s9     lda #0                  ; the door is open again; a key leaves (thrown out) or starts the game (state 13)
         jsr api_door
-        lda #12
-        sta ST_KEYS
+        pla
+        ldx #10                 ; thrown out: state 10, a key leaves the game completely
+        cmp #'1'
+        beq _s8
+        ldx #13
+_s8     stx ST_KEYS
         lda #1
         jsr api_mode
         sec
