@@ -13,7 +13,7 @@ Status: **v0.2 (beta)**, as shown on the title line.
 - An **ANSI terminal** (80 columns, the board is drawn for 80 x 24) **or a PETSCII terminal** (a C64 or C128, or SyncTERM in
   C64 mode) at **40 or 80 columns**: the PETSCII board is **38 by 20 squares** in the lower case set: a light green frame, cyan
   quarter-block squares, a white block cursor, and a short key line (arrow keys, `SPC` reveal, `Q` quit; no flags, help or
-  leaderboard keys: the leaderboard shows when you leave). At 80 columns it is drawn 20 columns in. An ASCII caller is told "Minesweeper needs an ANSI or PETSCII terminal." and sent back. See
+  leaderboard keys: the top ten shows when you leave). At 80 columns it is drawn 20 columns in. An ASCII caller is told "Minesweeper needs an ANSI or PETSCII terminal." and sent back. See
   [Why ANSI only](#why-ansi-only) for the first design.
 - The PETSCII board needs three more files next to `MINES.PF`: `MINES1.PF` (part 1: the PETSCII screen routines), `MINES.P40` and
   `MINES.P80` (the static screens, written by `mkmines.py`). Build the part with `pfbuild.py MINES1.asm MINES1`.
@@ -57,10 +57,10 @@ board and you reveal the squares you think are safe. A revealed square is either
 | Arrow keys | move the cursor (it wraps at the edges); PETSCII callers: the cursor keys, or `W A S D` and `I J K M` on every terminal |
 | `SPACE` | reveal the square under the cursor |
 | `F` | flag or unflag a hidden square (a flag is a marker, see the rules) |
-| `L` | show the leaderboard (any key returns to the board) |
+| `L` | (ANSI only) show the leaderboard (any key returns to the board) |
 | `H` | show the help screen (any key returns) |
 | `Q` | quit; answer `Y` to leave, anything else returns to the game |
-| `Y` / `N` | at "Play again?" after a game ends: `Y` starts a new board, `N` shows the leaderboard and leaves the PFile |
+| `Y` / `N` / `RETURN` | at "Play again?" after a game ends: `Y` starts a new board, `N` or `RETURN` shows the leaderboard and leaves the PFile; every other key is ignored |
 
 Flagging a revealed square does nothing. Revealing a flagged square does nothing: unflag it first.
 
@@ -72,7 +72,7 @@ Flagging a revealed square does nothing. Revealing a flagged square does nothing
   and does not count as cleared). The mines are shown, "Congratulations!" appears, and the game is saved to
   the leaderboard.
 
-After any end you are asked "Play again? (y/N)". `Y` starts a new board at the next mine count.
+After any end you are asked "Play again? (Y/N)". `Y` starts a new board at the next mine count; `N` or `RETURN` leaves; every other key is ignored.
 
 ### Mine count
 
@@ -95,17 +95,21 @@ counter is 16 bits.
 
 ## The leaderboard and the store
 
-The leaderboard (`L`) uses the PFile store (64 records of 32 bytes, kept on the board's disk). The game
-uses three records:
+The leaderboard is a **top ten**, like the Pac-Man one: rank, name, mine level, moves and (ANSI only) the date. It is ranked by
+mine level, highest first, then by fewer moves; a win that ties an older one goes below it. Your newest win is shown bright
+(bright yellow in ANSI, yellow in PETSCII; the others are cyan) the first time the table is shown, and then it is a normal row.
+It shows when you leave (after `N`, `RETURN` or `Q` and `Y`), and ANSI callers can also press `L` at the board ("Press any key
+to return to the game"). The table is drawn in five pieces, one for each timer event, because one event may print only 400 bytes.
+
+It uses the PFile store (64 records of 32 bytes, kept on the board's disk, shared by every caller of the PFile):
 
 | Record | Holds |
 | --- | --- |
-| 0 | the **last winner**: mine level, moves, and the winner's handle (up to 27 characters) |
-| 1 | the **number of wins** (a 16-bit count) |
-| 2 | the **number of mines hit** (a 16-bit count) |
+| 1 | the **number of wins** (a 16-bit count; kept, not shown) |
+| 2 | the **number of mines hit** (a 16-bit count; kept, not shown) |
+| 8-17 | the **top ten**, best first: +0 used, +1 mine level, +2/+3 moves, +4..+19 handle (16 characters), +20..+29 date `YYYY/MM/DD` from `api_clock`, +31 set on the newest win only |
 
-The leaderboard shows the last winner and the two counts. It is a record of the most recent win, not
-a ranked table, because a score table needs more records than the store is meant to hold for one game.
+Record 0 (the old "last winner") is no longer used; a board that played the earlier version keeps it, harmlessly.
 
 ---
 
@@ -162,10 +166,11 @@ The mines are placed when the board is made, with `api_rand`, before the first m
 mine: if there is one under it, it moves to the first square (from the top left) that is neither a mine nor that square. The door
 did not do this. Later reveals are not protected.
 
-### Why the leaderboard is "last winner"
+### The leaderboard
 
-The store is small and per PFile. The last winner and two counters fit in three records, which is what the
-game uses. A ranked table with sorting and one entry per player is not built.
+The first version showed only the last winner and two counters. The top ten (2026-12-16) uses ten more store records and
+takes the same kind of insertion as Pac-Man: the better score goes in, the one it pushes out is carried one place down. A player
+can hold several places; there is no one-entry-per-player rule.
 
 ### Why `F` does not decide the win
 
