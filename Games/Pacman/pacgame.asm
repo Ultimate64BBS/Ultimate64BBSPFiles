@@ -213,10 +213,13 @@ _cp     lda mz_dots,x
         jsr draw_level
         jsr draw_actors
         jsr ready
+        .if !PET
+        lda #1                  ; the intro tune (PACMAN1.PF, function 2: only if the caller may have music; it lengthens READY)
+        ldx #2
+        jsr api_part
+        .endif
         jsr arm
-        lda #PF_STAY
-        clc
-        rts
+        jmp key._stay           ; (A = PF_STAY, clc, rts: shared, the main part is full)
 
         .if !PET
 pf_input:

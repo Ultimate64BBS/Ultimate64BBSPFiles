@@ -199,11 +199,12 @@ class Board:
             "api_num": self._num, "api_rand": self._rand, "api_show": self._show,
             "api_after": self._after, "api_door": self._door,
             "api_user": self._user, "api_store_get": self._sget, "api_store_put": self._sput,
-            "api_clock": self._clock, "api_part": self._part,
+            "api_clock": self._clock, "api_part": self._part, "api_caps": self._caps,
         }
         self.handle = b"TESTER"
         self.clock = b"2026/12/13 22:30:00"
         self.parts_missing = False
+        self.caps = 0          # api_caps: 0x40 = ANSI music may play for this caller
 
     # ---- the 6502 -------------------------------------------------------------------------
     def _push(self, v):
@@ -244,6 +245,10 @@ class Board:
 
     def carry(self):
         return bool(self.mpu.p & 1)
+
+    def _caps(self):
+        self.mpu.a = self.caps
+        self.mpu.p = (self.mpu.p & ~2) | (2 if self.caps == 0 else 0)
 
     def _setc(self, c):
         self.mpu.p = (self.mpu.p | 1) if c else (self.mpu.p & ~1)
@@ -585,6 +590,34 @@ class Start(unittest.TestCase):
         self.assertEqual(dots, INC["MZ_DOTS"] - 4)               # four of the dots are pellets
         self.assertEqual(sum("".join(r).count("■") for r in s.rows), 4)
         self.assertLessEqual(max(len(s.line(r)) for r in range(1, 26)), 80)
+
+    def test_the_intro_tune_plays_after_the_screen_is_painted_when_music_is_allowed(self):
+        b = Board()
+        b.caps = 0x40
+        b.start()
+        text = b"".join(b.out)
+        self.assertIn(b"\x1b[|MBT225", text)
+        self.assertTrue(text.rstrip(b"\x00").endswith(b"\x0e") or b"\x0e" in text)
+        self.assertEqual(text.count(b"\x1b[|MB"), 1)
+        self.assertGreater(text.index(b"\x1b[|MB"), text.index(b"READY!"), "the tune comes after the screen and READY!")
+        self.assertLessEqual(b.printed(), BUDGET)
+        self.assertEqual(b.byte("ps_wait"), 22, "Pac-Man stands still for the whole tune")
+
+    def test_no_music_for_this_caller_no_tune_and_the_old_ready(self):
+        b = Board()
+        b.start()
+        self.assertNotIn(b"\x1b[|", b"".join(b.out))
+        self.assertEqual(b.byte("ps_wait"), 15)
+
+    def test_nothing_moves_during_the_tune(self):
+        b = Board()
+        b.caps = 0x40
+        b.start()
+        x, y = b.byte("ps_x"), b.byte("ps_y")
+        for _ in range(21):
+            b.tick()
+            self.assertEqual((b.byte("ps_x"), b.byte("ps_y")), (x, y))
+        self.assertIn(b.byte("ps_wait"), (0, 1))
 
     def test_start_prints_little(self):
         b = Board()

@@ -42,10 +42,29 @@ _b      sta pr_b
         beq show
         cmp #3
         beq show40
+        cmp #2
+        beq intro
         jsr record
         clc
         lda #PF_STAY
         rts
+
+; ---- function 2: the intro tune, after the screen is painted (ANSI music for a caller who may have it: api_caps) --------------------
+; A tick is 12 jiffies on level 1, so the wait of INTRO_TICKS keeps Pac-Man standing for the 4.1 seconds of the tune.
+INTRO_TICKS = 22
+intro:  jsr api_caps
+        beq _no                 ; no music for this caller: READY! as before
+        lda #<s_intro
+        ldy #>s_intro
+        jsr api_print
+        lda #INTRO_TICKS
+        sta ps_wait
+_no     clc
+        lda #PF_STAY
+        rts
+; ESC [ | = CTerm's music, MB = in the background (the maze and READY! are there at once), T225 = a sixteenth is 0.067 s.
+; The opening phrases of the arcade game: B B F# D# B F# D# / C C G E C G E / B B F# D# B F# D# / D# E F F F# G G G# A B (4 measures of 16)
+s_intro .text 27, "[|MBT225L16O3BO4BF#D#B8F#8D#4P4O4CO5CO4GEO5C8O4G8E4P4O3BO4BF#D#B8F#8D#4P4O4D#EFFF#GGG#AB4", 14, 0
 
 ; ---- function 0: the score goes into the table -----------------------------------------------------------------
 record: ldx #31
