@@ -101,13 +101,8 @@ s_bonus .text "BONUS.TXT", 0
 
 ; ---------------------------------------------------------------- the PETSCII screens (status page, main menu)
 
-; o_l: A = a character, a letter in lower case (the upper case set of the PETSCII board shows it as a capital); o_ls: AY = a text ended by 0
-o_l     cmp #'A'
-        bcc _ol
-        cmp #'Z'+1
-        bcs _ol
-        ora #$20
-_ol     jmp o_a
+; o_l: A = a character as it is written (the board turns ASCII into the mixed case set); o_ls: AY = a text ended by 0
+o_l     jmp o_a
 
 o_ls    sta ST_PL
         sty ST_PH
@@ -315,7 +310,7 @@ _lc2    and #1
 
 ; pet_menu: the main menu (MENU.P40 / MENU.P80 from mkmenu.py, then the last player and the prompt); pet_prompt: the prompt alone
 pet_menu
-        lda #<pg_pcls           ; clear, upper case set
+        lda #<pg_pcls           ; clear
         ldy #>pg_pcls
         jsr api_print
         lda #<pm_name
@@ -381,7 +376,7 @@ pm_pad  lda ST_WIDE
         jmp o_pad
 _pd     rts
 
-pg_pcls .byte $93, $8E, 0
+pg_pcls .byte $93, $0E, 0
 pg_cw   .text CY,"cf",0
 pg_cy   .text CY,"ce","$",0
 pg_cc   .text CY,"ce",0

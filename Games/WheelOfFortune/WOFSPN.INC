@@ -193,7 +193,14 @@ w_a     ldx ST_OX
         jsr w_fl
         pla
         ldx #0
-_wb     sta SC_BUF,x
+_wb     pha                     ; (the mixed case set: a capital is $C1-$DA; the plain $41-$5A would show small)
+        cmp #$41
+        bcc _wbc
+        cmp #$5B
+        bcs _wbc
+        ora #$80
+_wbc    sta SC_BUF,x
+        pla
         inx
         stx ST_OX
         rts

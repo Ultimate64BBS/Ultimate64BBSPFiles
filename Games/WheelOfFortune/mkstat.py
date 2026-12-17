@@ -2,7 +2,7 @@
 """mkstat.py - writes STATUS.P40 and STATUS.P80, the static status page of the PETSCII board (shown with api_show by part 5;
 the code adds the last player and the prompt under it). Same look as the game board (mkgame.py): the spaced gold title between
 two thin grey rules, thin grey lines, light colours on black, plus two blue shade bands and a thin frame round the entries.
-The screen is in the upper case character set ($8E) and stays in it (the board sends its own text as capitals in that set)."""
+The screen is in the mixed case character set ($0E: CCGMS ignores $8E, the upper case set) and is all capitals in it: a letter goes out as $C1..$DA."""
 import os
 here = os.path.dirname(os.path.abspath(__file__))
 W, H = 40, 25
@@ -48,8 +48,16 @@ for r, lab in ((7, "LAST WINNER"), (8, "WON"), (10, "LAST PLAYER"), (12, "CATEGO
     put(r, 14, ":", LGR)
 band(15, "THE PUZZLE")
 
+# A full 40 column row is followed by an absolute move: HOME and the downs. A real Kernal screen (CCGMS, a C64) wraps by itself and a
+# carriage return after the wrap skips a row (double spacing), while the board ends a full row with cursor-left and CR for the 80
+# column screens that do not wrap (mc_rawcol, unless the next byte is a CR): so a CR follows, and the move puts the cursor on the next row
+# on every kind of screen. A CR on row 23 or 24 would scroll a real screen: the last cell of row 23 is left out (it is blank).
+def row_end(B, r, rows):
+    B.append(0x0D)
+    B.extend([0x13] + [0x11] * (r + 1))
+
 def encode(g, width, name, rows):
-    B = bytearray([0x8E])
+    B = bytearray([0x0E])
     rev, colr = False, None
     cr = width > 40         # 80 columns: rows end with a carriage return (79 cells at most), the wrap is not trusted
     for r in range(rows):
@@ -58,6 +66,9 @@ def encode(g, width, name, rows):
             last = min(width, 79)
             while last > 0 and (g[r][last - 1] is None or (g[r][last - 1][0] == 0x20 and not g[r][last - 1][2])):
                 last -= 1
+        if not cr and r >= 23:
+            assert g[r][39] is None or (g[r][39][0] == 0x20 and not g[r][39][2]), "the 40th cell of row 23/24 must be blank"
+            last = 39
         for c in range(last):
             cell = g[r][c]
             ch, cl, rv = cell if cell else (0x20, WHI, False)
@@ -67,9 +78,15 @@ def encode(g, width, name, rows):
                 B.append(RV if rv else RO); rev = rv
             if cl != colr and (rv or ch != 0x20):
                 B.append(cl); colr = cl
-            B.append(ch)
+            B.append(ch | 0x80 if 0x41 <= ch <= 0x5A else ch)   # the mixed case set: a capital is $C1-$DA
         if cr:
             B.append(0x0D); rev = False
+        elif not cr:
+            if r <= 22:
+                row_end(B, r, rows)
+            elif r == 23:
+                B.extend([0x13] + [0x11] * 24)
+            rev = False
     B.extend([RO, WHI])
     open(os.path.join(here, "out", name), "wb").write(B)
     print(name, len(B), "bytes")

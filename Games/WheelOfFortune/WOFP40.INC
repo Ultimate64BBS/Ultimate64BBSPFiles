@@ -3,8 +3,8 @@
 ;   8  the puzzle tiles, the category, the letters, the last spot of the wheel, the status lines and the prompt
 ;   9  the message box (rows 21-23): Y = 0 clear it and put the cursor on row 21, 1 on row 22, 2 on row 23 (column 1)
 ; The cursor is moved with home ($13), down ($11), carriage return ($0D) and right ($1D); the code tracks where it is
-; (PCR, PCC), so a row below costs a carriage return instead of a home and the downs. The board plays in the upper case
-; character set ($8E, set when it starts and undone when it ends): capitals are the plain codes $41..$5A.
+; (PCR, PCC), so a row below costs a carriage return instead of a home and the downs. The board is all capitals in the mixed
+; case character set ($0E: CCGMS ignores the switch to the upper case set $8E): the code keeps the plain codes $41..$5A and p_a sends them as $C1..$DA.
 PCR     = ST_T1                 ; the row the cursor is on (0..24)
 PCC     = ST_T2                 ; its column
 GR      = ST_T3                 ; the row asked for
@@ -20,7 +20,14 @@ p_a     ldx ST_OX
         jsr p_flush
         pla
         ldx #0
-_pa     sta SC_BUF,x
+_pa     pha                     ; (the mixed case set: a capital is $C1-$DA; the plain $41-$5A would show small)
+        cmp #$41
+        bcc _pac
+        cmp #$5B
+        bcs _pac
+        ora #$80
+_pac    sta SC_BUF,x
+        pla
         inx
         stx ST_OX
         rts

@@ -48,6 +48,14 @@ key(0, "ARROW KEYS", "Move Cursor")
 key(23, "SPC", "Reveal")
 key(34, "Q", "Quit")
 
+# A full 40 column row is followed by an absolute move: HOME and the downs. A real Kernal screen (CCGMS, a C64) wraps by itself and a
+# carriage return after the wrap skips a row (double spacing), while the board ends a full row with cursor-left and CR for the 80
+# column screens that do not wrap (mc_rawcol, unless the next byte is a CR): so a CR follows, and the move puts the cursor on the next row
+# on every kind of screen. A CR on row 23 or 24 would scroll a real screen: the last cell of row 23 is left out (it is blank).
+def row_end(B, r, rows):
+    B.append(0x0D)
+    B.extend([0x13] + [0x11] * (r + 1))
+
 def encode(g, width, name, rows):
     B = bytearray([0x0E])
     rev, colr = False, None
@@ -58,6 +66,12 @@ def encode(g, width, name, rows):
             last = min(width, 79)
             while last > 0 and (g[r][last - 1] is None or (g[r][last - 1][0] == 0x20 and not g[r][last - 1][2])):
                 last -= 1
+        lastcell = None
+        if not cr and r >= 23:
+            assert r == 23 and rows == 24, "the screen ends on row 23"
+            if g[r][39] is not None and not (g[r][39][0] == 0x20 and not g[r][39][2]):
+                lastcell = g[r][39]         # drawn after the row, on its own (see below)
+            last = 39
         for c in range(last):
             cell = g[r][c]
             ch, cl, rv = cell if cell else (0x20, WHI, False)
@@ -70,6 +84,18 @@ def encode(g, width, name, rows):
             B.append(ch)
         if cr:
             B.append(0x0D); rev = False
+        elif not cr:
+            if r <= 22:
+                row_end(B, r, rows)
+            elif r == 23:
+                if lastcell:                # the 40th cell of row 23 alone: one printable byte after a HOME, so the board's end-of-row rule
+                    ch, cl, rv = lastcell   # does not fire, and the wrap goes to row 24 (a CR there would scroll a real screen)
+                    if rv != rev:
+                        B.append(RV if rv else RO); rev = rv
+                    B.extend([0x13] + [0x11] * 23 + [0x1D] * 39 + ([cl] if cl != colr else []) + [ch])
+                    colr = cl
+                B.extend([0x13] + [0x11] * 24)
+            rev = False
     B.extend([RO, WHI])
     os.makedirs(os.path.join(here, "out"), exist_ok=True)
     open(os.path.join(here, "out", name), "wb").write(B)

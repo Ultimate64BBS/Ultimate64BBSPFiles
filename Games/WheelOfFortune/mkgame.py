@@ -2,7 +2,7 @@
 """mkgame.py - writes GAME.P40, the static screen of the 40 column PETSCII board (shown with api_show; WOFP40.INC draws
 what changes on it). It builds the same grid as spike/mkmock.py (title, thin frame, green tile slots, wheel strip) and leaves
 out everything that changes: the puzzle, the category, the letters' colours, the values of the status lines and the prompt.
-The board plays in the upper case character set ($8E): capitals are plain codes $41..$5A."""
+The board is all capitals in the mixed case character set ($0E; CCGMS ignores $8E): a letter goes out as $C1..$DA."""
 import os
 here = os.path.dirname(os.path.abspath(__file__))
 src = open(os.path.join(here, "spike", "mkmock.py"), encoding="utf8").read()
@@ -41,8 +41,16 @@ text(19, 1, "PLAYER", CYA); text(19, 22, "ROUND", CYA)
 text(20, 1, "TOTAL", CYA); text(20, 17, "FREE SPINS", CYA); text(20, 31, "LTR", CYA)
 
 # --- encode: every cell of the screen in order (the cursor wraps), but not the last cell of the screen
+# A full 40 column row is followed by an absolute move: HOME and the downs. A real Kernal screen (CCGMS, a C64) wraps by itself and a
+# carriage return after the wrap skips a row (double spacing), while the board ends a full row with cursor-left and CR for the 80
+# column screens that do not wrap (mc_rawcol, unless the next byte is a CR): so a CR follows, and the move puts the cursor on the next row
+# on every kind of screen. A CR on row 23 or 24 would scroll a real screen: the last cell of row 23 is left out (it is blank).
+def row_end(B, r, rows):
+    B.append(0x0D)
+    B.extend([0x13] + [0x11] * (r + 1))
+
 def encode(g, width, name, rows=H, upper=False):
-    B = bytearray([0x8E] if upper else [])             # (the teaser plays in the upper case set and puts the mixed set back)
+    B = bytearray([0x0E] if upper else [])             # (the teaser makes sure of the mixed case set)
     rev, colr = False, None
     cr = width > 40         # 80 columns: every row ends with a carriage return (79 cells at most, no blanks at the end):
     for r in range(rows):   # a full 80 cell row that relies on the wrap is shown wrongly by the C128 80 column terminal
@@ -51,9 +59,10 @@ def encode(g, width, name, rows=H, upper=False):
             last = min(width, 79)
             while last > 0 and (g[r][last - 1] is None or (g[r][last - 1][0] == 0x20 and not g[r][last - 1][2])):
                 last -= 1
+        if not cr and r >= 23:
+            assert g[r][39] is None or (g[r][39][0] == 0x20 and not g[r][39][2]), "the 40th cell of row 23/24 must be blank"
+            last = 39
         for c in range(last):
-            if not cr and r == H - 1 and c == width - 1:
-                break
             cell = g[r][c]
             ch, cl, rv = cell if cell else (0x20, WHI, False)
             if ch == 0x20 and not rv:
@@ -64,11 +73,17 @@ def encode(g, width, name, rows=H, upper=False):
             if cl != colr and (rv or ch != 0x20):
                 B.append(cl)
                 colr = cl
-            B.append(ch)
+            B.append(ch | 0x80 if 0x41 <= ch <= 0x5A else ch)   # the mixed case set: a capital is $C1-$DA
         if cr and (r < rows - 1 or rows < H):
             B.append(0x0D)
             rev = False                                 # the carriage return ends the reverse mode
-    B.extend([RO, WHI] + ([0x0E] if upper else []))
+        elif not cr:
+            if r <= 22:
+                row_end(B, r, rows)
+            elif r == 23:
+                B.extend([0x13] + [0x11] * 24)
+            rev = False
+    B.extend([RO, WHI])
     open(os.path.join(here, "out", name), "wb").write(B)
     print(name, len(B), "bytes")
 

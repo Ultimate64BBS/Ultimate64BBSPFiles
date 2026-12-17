@@ -380,11 +380,13 @@ leave:  lda #0
         rts                     ; (the table follows)
         .else
         lda ps_pet              ; (a PETSCII caller has no ANSI goodbye)
-        bne _r
+        bne _p
         lda #<s_bye
         ldy #>s_bye
         jmp o_print
-_r      rts
+_p      lda #<s_mixed           ; the game and its table play in the upper case set: the mixed case set again for the board's prompt
+        ldy #>s_mixed
+        jmp api_print
         .endif
 
         .if !PET
@@ -2135,6 +2137,7 @@ s_noready .text 27, "[2;33H          ", 0
 s_win   .text 27, "[1;33m", 27, "[2;33HCLEARED!", 0
 s_over  .text 27, "[1;31m", 27, "[2;33HGAME OVER", 0
 s_bye   .text 27, "[0m", 27, "[25;1HBye!", 13, 10, 0
+s_mixed .byte $0E, 0
         .endif
 
 pts_lo  .byte <200, <400, <800, <1600

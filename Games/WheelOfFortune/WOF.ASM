@@ -1213,21 +1213,6 @@ say     ldx ST_BRD
         rts
 
 ; say_box: say for the ANSI board: the message goes in the box of the board, so the new line at its end is left out
-; lowr: the message in PF_SCRATCH in lower case: the board sends a lower case letter as ASCII for a capital of the upper case
-; character set (the PETSCII board plays in that set). The C-Net codes read either case.
-lowr    ldy #0
-_l1     lda PF_SCRATCH,y
-        beq _lx
-        cmp #'A'
-        bcc _l3
-        cmp #'Z'+1
-        bcs _l3
-        ora #$20
-        sta PF_SCRATCH,y
-_l3     iny
-        bne _l1
-_lx     rts
-
 say_box
         sta PTR
         sty PTR+1
@@ -1240,14 +1225,7 @@ _sb1    lda (PTR),y
         bcc _sb1
         lda #0
         sta PF_SCRATCH,y
-_sb2    tya                     ; (the PETSCII board plays in the upper case set: the message goes out in lower case)
-        pha
-        lda ST_BRD
-        cmp #2
-        bne _sbl
-        jsr lowr
-_sbl    pla
-        tay
+_sb2    tya                     ; (the PETSCII board plays in the mixed case set: the message goes out as it is written)
         cpy #3
         bcc _sb3
         lda PF_SCRATCH-3,y
@@ -1593,8 +1571,8 @@ _ph1    lda #<s_prompt1
 s_nl      .text 25, "n1", 0
 
 s_game    .text "GAME", 0
-s_cls40   .byte $93, $8E, $05, 0           ; clear the screen, the upper case set (the board is all capitals)
-s_exit40  .byte $93, $0E, 0                 ; leaving: clear, the mixed case set the rest of the board uses
+s_cls40   .byte $93, $0E, $05, 0           ; clear the screen, the mixed case set (CCGMS does not switch sets: the board is all capitals in it, $41-$5A go out as $C1-$DA)
+s_exit40  .byte $93, $0E, 0                 ; leaving: clear
 s_wname   .text "TEASER", 0
 s_wtitle  .text 25, "n1", 25, "ce", "The Wheel of Fortune, v6.80 by Dotoran!", 25, "n1", 0
 s_wask    .text 25, "n1", 25, "c6", "Want to ", 25, "ca", "PLAY ", 25, "ce", "Wheel of Fortune ", 25, "c6", "right now? [", 25, "cc", "No", 25, "c6", "]: ", 0
