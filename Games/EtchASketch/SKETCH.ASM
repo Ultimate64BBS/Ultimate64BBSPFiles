@@ -26,7 +26,7 @@ S_ROW   = PF_STATE              ; the pen, 0 based
 S_COL   = PF_STATE+1
 S_ESC   = PF_STATE+2            ; 0, 1 after ESC, 2 after ESC [
 S_CNT   = PF_STATE+3            ; moves recorded (word)
-S_KNOB  = PF_STATE+5            ; 0, or the knob that is lit (1 left, 2 right)
+S_KNOB  = PF_STATE+5            ; the angles of the wheels: bits 0-1 the left knob, bits 2-3 the right knob (0 to 3 quarter turns)
 S_SR    = PF_STATE+6            ; where the path starts
 S_SC    = PF_STATE+7
 S_HIST  = PF_STATE+8            ; 248 bytes, 4 moves each
@@ -216,7 +216,15 @@ _c      lda n_frame,x
         bne _c
         lda #<PF_SCRATCH
         ldy #>PF_SCRATCH
-        jmp api_show
+        jsr api_show
+        lda #<s_hint            ; the instructions, below the frame
+        ldy #>s_hint
+        ldx v_pet
+        beq _h
+        lda #<s_hintp
+        ldy #>s_hintp
+_h      jsr api_print
+        jmp knobs_all           ; (both wheels, at the angles they are at)
 
 ; the pen: draw the cell it is on (black) and park the cursor there
 pen:
@@ -309,8 +317,11 @@ _sd     ora S_HIST,x
         inc S_CNT
         bne _norec
         inc S_CNT+1
-_norec  jsr unlight_buf         ; the knob that was lit goes back, this move's knob lights
-        jsr light_buf
+_norec  jsr spin                ; the wheel of this move turns a quarter and is drawn
+        lda mv
+        and #1
+        eor #1                  ; E W: the left knob (0), N S: the right knob (1)
+        jsr knob_draw
         lda S_ROW               ; the cell left (trail)
         sta t_r
         lda S_COL
@@ -546,65 +557,102 @@ _sp     lda #' '
 _g      lda glyph,x
 _o      jmp b_byte
 
-; the knobs: row 21, left at column 4, right at column 75
-light_buf:                      ; the knob of the move v_dir is lit
-        lda v_pet
-        beq _a
-        jmp light_p
-_a
-        lda mv
-        and #1
-        beq _r                  ; N, S: the right knob
-        lda #<s_lk
-        ldy #>s_lk
-        jsr b_z
-        ldx mv                  ; E: >>  W: <<
-        cpx #1
-        bne _w
-        lda #<s_gt
-        ldy #>s_gt
-        bne _p
-_w      lda #<s_lt
-        ldy #>s_lt
-_p      jsr b_z
-        lda #1
-        sta S_KNOB
-        rts
-_r      lda #<s_rk
-        ldy #>s_rk
-        jsr b_z
-        lda mv                  ; N: /\  S: \/
-        bne _dn
-        lda #<s_up
-        ldy #>s_up
-        bne _q
-_dn     lda #<s_dn
-        ldy #>s_dn
-_q      jsr b_z
-        lda #2
-        sta S_KNOB
-        rts
-unlight_buf:                    ; the knob that was lit goes back
-        lda v_pet
-        beq _a
-        jmp unlight_p
-_a
+; the wheels (the knobs): row 21, left at column 4, right at column 75. Each is two cells, a half block turning a quarter at every
+; move of its knob: left knob E clockwise, W back; right knob S clockwise, N back. The cells show halves H(k) and H(k+2):
+; ANSI  left, top, right, bottom half blocks ($DD $DF $DE $DC); PETSCII the same with $A1 / $A2 and reverse.
+spin:                           ; the wheel of the move mv turns: S_KNOB (2 bits for each knob)
+        ldx mv
         lda S_KNOB
-        beq _x
-        cmp #1
-        bne _r
+        clc
+        adc stp,x
+        and msk,x
+        sta v_tmp
+        lda msk,x
+        eor #$0F
+        and S_KNOB
+        ora v_tmp
+        sta S_KNOB
+        rts
+knob_draw:                      ; A = 0 the left knob, 1 the right: its two cells at its angle, into the buffer
+        tax
+        lda S_KNOB
+        cpx #0
+        beq _a
+        lsr a
+        lsr a
+_a      and #3
+        pha
+        lda v_pet
+        bne _p
+        cpx #0
+        bne _ra
         lda #<s_lk
         ldy #>s_lk
-        bne _p
-_r      lda #<s_rk
+        bne _go
+_ra     lda #<s_rk
         ldy #>s_rk
-_p      jsr b_z
-        lda #<s_knob
-        ldy #>s_knob
-        jsr b_z
+_go     jsr b_z
+        pla
+        pha
+        tax
+        lda hb,x
+        jsr b_byte
+        pla
+        clc
+        adc #2
+        and #3
+        tax
+        lda hb,x
+        jmp b_byte
+_p      cpx #0
+        bne _pr
+        ldx #KNL
+        bne _pg
+_pr     ldx #KNR
+_pg     lda #KROW
+        jsr goto_rc
+        lda #$05
+        jsr b_byte
+        pla
+        pha
+        tax
+        jsr half_p
+        pla
+        clc
+        adc #2
+        and #3
+        tax
+        jsr half_p
+        lda #$92                ; (reverse off again: the next cell is not a knob)
+        jsr b_byte
+        inc cc
+        inc cc
+        rts
+half_p:                         ; X = 0..3: reverse on or off, then the half block
+        lda hbc,x
+        pha
+        lda hbr,x
+        jsr b_byte
+        pla
+        jmp b_byte
+knobs_all:                      ; after the frame: both wheels
         lda #0
-        sta S_KNOB
-_x      rts
+        sta bo
+        jsr home_p
+        lda #0
+        jsr knob_draw
+        lda #1
+        jsr knob_draw
+        lda #0
+        jsr b_byte
+        lda #<PF_SCRATCH
+        ldy #>PF_SCRATCH
+        jmp api_print
+stp     .byte $FC, 1, 4, $FF    ; N E S W: a step of the left knob's field (E, W) or the right one's (N, S)
+msk     .byte $0C, 3, $0C, 3
+hb      .byte $DD, $DF, $DE, $DC
+hbr     .byte $92, $12, $12, $92        ; PETSCII: reverse off or on for the 4 angles
+hbc     .byte $A1, $A2, $A1, $A2        ; (left half, lower half; reversed: right half, upper half)
 unlight:                        ; (for erase: nothing is left lit)
         lda #0
         sta S_KNOB
@@ -681,55 +729,6 @@ _g      lda glyph_p,x
 _o      jsr b_byte
         inc cc
         rts
-light_p:                        ; the knob of the move mv lights (white, with the arrow as holes)
-        lda mv
-        and #1
-        beq _r
-        ldx #KNL                ; E W: the left knob
-        ldy #1
-        bne _k
-_r      ldx #KNR                ; N S: the right knob
-        ldy #2
-_k      sty S_KNOB
-        lda #KROW
-        jsr goto_rc
-        lda #$05
-        jsr b_byte
-        lda #$12
-        jsr b_byte
-        ldx mv
-        lda kch,x
-        jsr b_byte
-        jsr b_byte
-        lda #$92
-        jsr b_byte
-        inc cc
-        inc cc
-        rts
-unlight_p:                      ; the knob that was lit goes back to a white block
-        lda S_KNOB
-        beq _x
-        ldx #KNL
-        cmp #1
-        beq _k
-        ldx #KNR
-_k      lda #KROW
-        jsr goto_rc
-        lda #$05
-        jsr b_byte
-        lda #$12
-        jsr b_byte
-        lda #' '
-        jsr b_byte
-        jsr b_byte
-        lda #$92
-        jsr b_byte
-        inc cc
-        inc cc
-        lda #0
-        sta S_KNOB
-_x      rts
-kch     .byte $5E, '>', 'V', '<'        ; N E S W: an up arrow, >, V, <
 ; PETSCII line graphics by the sides of a cell (1 N, 2 E, 4 S, 8 W): space, | - corners, tees, cross
 glyph_p .byte ' ', $DD, $C0, $AD, $DD, $DD, $B0, $AB, $C0, $BD, $C0, $B1, $AE, $B3, $B2, $DB
 
@@ -738,14 +737,13 @@ s_pen   .null 27, "[0;47;30m"
 s_trail .null 27, "[0;47;1;30m"
 s_lk    .null 27, "[21;4H", 27, "[0;47;30m"
 s_rk    .null 27, "[21;75H", 27, "[0;47;30m"
-s_gt    .null ">>"
-s_lt    .null "<<"
-s_up    .null "/\"
-s_dn    .null "\/"
-s_knob  .null 27, "[0;37;41m", $DB, $DB, 27, "[0m"
 n_frame .null "ART/FRAME"
 s_need  .null 13, 10, "CNet-A-Sketch needs an ANSI or PETSCII terminal.", 13, 10
 s_bye   .null 27, "[0m", 27, "[23;1H", 13, 10, "CNet-A-Sketch by Dotoran (PFile port)", 13, 10
 s_byep  .byte $05, $13          ; PETSCII: white, home, down to the last row, the sign-off (capitals: the letters are the same codes)
         .fill 24, $11
         .null "CNET-A-SKETCH BY DOTORAN (PFILE PORT)", 13
+s_hint  .null 27, "[23;18H", 27, "[0;37mArrow keys draw   -   E erases   -   Q quits"
+s_hintp .byte $9B, $13          ; PETSCII: light grey, home, down to the last row (no carriage return: it would scroll)
+        .fill 24, $11
+        .null "ARROWS DRAW   E ERASE   Q QUIT"

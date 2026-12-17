@@ -299,6 +299,36 @@ class Start(unittest.TestCase):
         self.assertEqual(s.shown, [b"ART/FRAME"])
         self.assertEqual(s.modes[-1], 1, "single keys: api_mode 1")
 
+    def test_the_instructions_are_printed_under_the_frame(self):
+        s = Sketch()
+        s.start(term=1)
+        self.assertIn(b"Arrow keys draw", b"".join(s.out))
+        self.assertIn(b"E erases", b"".join(s.out))
+        self.assertIn(b"Q quits", b"".join(s.out))
+        s.key("E")
+        self.assertIn(b"Arrow keys draw", b"".join(s.out), "an erase draws the frame again, so the instructions again")
+
+    def test_the_wheels_turn_on_an_ansi_screen_too(self):
+        HB = [0xDD, 0xDF, 0xDE, 0xDC]
+        LEFT, RIGHT = b"\x1b[21;4H\x1b[0;47;30m", b"\x1b[21;75H\x1b[0;47;30m"
+        s = Sketch()
+        s.start(term=1)
+        out = b"".join(s.out)
+        self.assertIn(LEFT + bytes([HB[0], HB[2]]), out, "both wheels are drawn at 0 after the frame")
+        self.assertIn(RIGHT + bytes([HB[0], HB[2]]), out)
+        ang = [0, 0]
+        for d, letter in ((E, "C"), (E, "C"), (W, "D"), (S, "B"), (N, "A"), (N, "A"), (W, "D")):
+            s.arrow(letter)
+            out = b"".join(s.out)
+            if d in (E, W):
+                ang[0] = (ang[0] + (1 if d == E else -1)) % 4
+                self.assertIn(LEFT + bytes([HB[ang[0]], HB[(ang[0] + 2) % 4]]), out, "left wheel after move %d" % d)
+                self.assertNotIn(RIGHT, out)
+            else:
+                ang[1] = (ang[1] + (1 if d == S else -1)) % 4
+                self.assertIn(RIGHT + bytes([HB[ang[1]], HB[(ang[1] + 2) % 4]]), out, "right wheel after move %d" % d)
+                self.assertNotIn(LEFT, out)
+
     def test_the_path_starts_where_the_pen_starts(self):
         s = fresh()
         self.assertEqual((s.byte(S_SR), s.byte(S_SC)), START)
@@ -536,7 +566,9 @@ class Petscii(unittest.TestCase):
         self.assertEqual(s.shown, [b"ART/FRAME"])
         self.assertEqual(s.modes[-1], 1)
         self.assertNotIn(ESC, b"".join(s.out), "no ANSI escape for a PETSCII caller")
-        self.assertEqual(b"".join(s.out)[:1], b"\x13", "the output starts with home: the cursor is anywhere after the frame")
+        out = b"".join(s.out)
+        self.assertIn(b"ARROWS DRAW", out, "the instructions are printed under the frame")
+        self.assertEqual(out[out.index(b"ARROWS DRAW") + 30:][:1], b"\x13", "the pen starts from home: the cursor is anywhere after the frame")
 
     def test_each_cursor_key_moves_the_pen_and_records_the_direction(self):
         for d in (N, E, S, W):
@@ -630,22 +662,37 @@ class Petscii(unittest.TestCase):
                     self.assertEqual(code, 0x20, "cell %r is empty" % ((r, c),))
                     self.assertFalse(rvs)
 
-    def test_the_knob_of_the_last_move_is_lit(self):
+    def test_the_wheels_turn_a_quarter_for_each_move_of_their_knob(self):
+        """left knob: E +1, W -1; right knob: S +1, N -1 (mod 4); the cells show half blocks H(k) and H(k+2)"""
+        HALF = [(0xA1, False), (0xA2, True), (0xA1, True), (0xA2, False)]     # left, top (reverse lower), right (reverse left), bottom
         scr = PetScreen()
-        for kc in (KNL, KNR):                               # FRAME.P40 draws both knobs as white blocks
-            scr.g[KROW][kc] = scr.g[KROW][kc + 1] = (0x20, WHITE, True)
         s = Sketch()
         s.start(term=2)
         scr.feed(b"".join(s.out))
-        for d, (col, ch) in ((E, (KNL, ord(">"))), (N, (KNR, 0x5E)), (W, (KNL, ord("<"))), (S, (KNR, ord("V")))):
+        ang = [0, 0]
+
+        def check(what):
+            for kc, a in ((KNL, ang[0]), (KNR, ang[1])):
+                for i, k in enumerate((a, (a + 2) % 4)):
+                    code, col, rvs = scr.g[KROW][kc + i]
+                    self.assertEqual((code, rvs), HALF[k], "%s: knob at %d, cell %d" % (what, kc, i))
+                    self.assertEqual(col, WHITE)
+        check("at the start")
+        rng = random.Random(9)
+        for n in range(60):
+            d = rng.randrange(4)
             pkey(s, d)
             scr.feed(b"".join(s.out))
-            for kc in (KNL, KNR):
-                a, b = scr.g[KROW][kc], scr.g[KROW][kc + 1]
-                if kc == col:
-                    self.assertEqual((a[0], b[0], a[2], a[1]), (ch, ch, True, WHITE), "lit knob for move %d" % d)
-                else:
-                    self.assertEqual((a[0], b[0], a[2]), (0x20, 0x20, True), "the other knob is a plain block")
+            if d in (E, W):
+                ang[0] = (ang[0] + (1 if d == E else -1)) % 4
+            else:
+                ang[1] = (ang[1] + (1 if d == S else -1)) % 4
+            check("move %d" % n)
+        self.assertEqual(s.byte(S_KNOB), ang[0] | (ang[1] << 2), "the angles are kept in the state byte")
+        s.key(0x45)                                         # E: erase
+        scr.feed(b"".join(s.out))
+        ang[:] = [0, 0]
+        check("after an erase the wheels are back at 0")
 
     def test_a_move_at_the_far_corner_still_fits_the_buffer(self):
         scr = PetScreen()

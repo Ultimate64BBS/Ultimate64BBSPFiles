@@ -20,7 +20,7 @@ A PETSCII caller (40 or 80 columns) gets a smaller canvas, **35 x 17 cells** (th
 `ART/FRAME.P40` (a red frame with the two knobs at the bottom; `art/mkframe_p40.py` writes it). The frame rows are 39
 characters and a carriage return, so the same file works on a 40 and an 80 column screen. The pen is yellow (a yellow block on
 an empty cell), the trail white, lines are the PETSCII graphics (corners, tees, cross); the knob of the last move lights as a
-white block with its arrow (`^` up, `>`, `V`, `<`). PETSCII has no cursor addressing, so every move starts with home and
+two cells with a half block that turns (below). PETSCII has no cursor addressing, so every move starts with home and
 reaches each cell with cursor codes (the program tracks where the cursor is: `cr`, `cc`), and ends with the cursor on the pen.
 The terminal is asked at every event (`api_term`), so nothing about it is kept in the 256 byte state: the path model is the
 same (992 moves).
@@ -37,6 +37,14 @@ Or with 64tass directly: `64tass -b -C -B -I <Ultimate64BBS>/sdk -o SKETCH.PF SK
 
 Install: `LOCAL/MODULES/PFILES/SKETCH/` gets `SKETCH.PF`, `PFILE.INF`, `ART/FRAME.ANS` and `ART/FRAME.P40`, and the menu gets the line
 `SK 1 pfile SKETCH`.
+
+## The wheels
+
+The two knobs are wheels: each is two cells showing a half block that turns a quarter at every move of its knob (left knob:
+right arrow clockwise, left arrow back; right knob: down arrow clockwise, up arrow back). The cells show the halves k and k+2 of
+the sequence left, top, right, bottom: ANSI `DD DF DE DC` (black on grey, in the middle of the frame's knob), PETSCII `$A1`
+left half and `$A2` lower half, with reverse for the other two. The angles are 2 bits each in the state byte `S_KNOB`, so a
+wheel keeps its angle between moves; an erase puts both back at 0. A line under the frame says what the keys do.
 
 ## How the picture is kept
 
@@ -65,7 +73,7 @@ and the SDK of the board repo: `$U64BBS_SDK`, or a sibling checkout `Ultimate64B
 python3 Games/EtchASketch/tests/sketchsim.py -v
 ```
 
-What is checked (32 tests, the last ten for PETSCII):
+What is checked (34 tests, the last eleven for PETSCII and the wheels):
 
 - the header: the `PF` magic, ABI 1, both entry points, and a part under 4096 bytes;
 - a caller who is not on an ANSI terminal is sent away with no frame;
@@ -77,7 +85,7 @@ What is checked (32 tests, the last ten for PETSCII):
 - a full path (992 moves) is not written over;
 - `E` clears all 248 history bytes, starts a new path at the pen, and the old lines are gone;
 - `Q` and `q` leave.
-- PETSCII: the start (pen at 8, 17, no ESC byte, output begins with home), the four cursor keys, the wrap on the 35 x 17 canvas, `Q`/`E` in the letter cases `$41 $C1 $61`, other bytes do nothing, the lines against the reference model, and a small PETSCII screen that is fed everything the PFile prints (cursor codes, colour, reverse): after 250 moves the picture, the pen, the cursor parked on the pen and the lit knob are the model's, and no event's output is over the 237 byte buffer.
+- PETSCII: the start (pen at 8, 17, no ESC byte, output begins with home), the four cursor keys, the wrap on the 35 x 17 canvas, `Q`/`E` in the letter cases `$41 $C1 $61`, other bytes do nothing, the lines against the reference model, and a small PETSCII screen that is fed everything the PFile prints (cursor codes, colour, reverse): after 250 moves the picture, the pen and the cursor parked on the pen are the model's; the wheels' angles after 60 random moves, on both terminals, and back at 0 after an erase, and no event's output is over the 237 byte buffer.
 
 The tests found a bug, now fixed in `SKETCH.ASM`: the erase loop cleared the history with `bpl`, which stops once X
 reaches 128 (it only sees X below 128), so only two bytes were cleared. The old path's bits stayed, and a new move
