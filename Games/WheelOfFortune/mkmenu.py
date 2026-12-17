@@ -36,7 +36,7 @@ for i, ch in enumerate(s):
 # the title band: blue shade, the words white
 def band(r, label):
     for c in range(W):
-        put(r, c, 0x66, BLU)
+        put(r, c, 0xA6, BLU)
     n = len(label) + 2
     a = (W - n) // 2
     for c in range(a, a + n):
