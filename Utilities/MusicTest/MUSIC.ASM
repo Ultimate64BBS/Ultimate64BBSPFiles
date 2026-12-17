@@ -23,7 +23,15 @@ pf_enter:
         lda #PF_LEAVE
         clc
         rts
-_ok     lda #0
+_ok     jsr api_caps            ; music only for a CTerm caller whose EP Music is Enabled
+        bne _mu
+        lda #<s_off
+        ldy #>s_off
+        jsr api_print
+        lda #PF_LEAVE
+        clc
+        rts
+_mu     lda #0
         sta S_WAIT
         lda #1
         jsr api_mode
@@ -146,6 +154,7 @@ _end    lda #0
 keys    .byte $11, $12, $13, $14, $15, $16, $17, $18, $19, 'B', 'D', 'V'     ; "1" to "9" after the and #$DF
 tab     .word m_bar, m_bn, m_m, m_tune, m_rng, m_art, m_tmp, m_fg, m_bg, m_show, m_da, m_ver
 
+s_off   .null 13, 10, "Music is off for you: it needs SyncTERM (a CTerm) on ANSI and EP Music set to Enabled.", 13, 10
 s_need  .null 13, 10, "MUSIC needs an ANSI terminal (SyncTERM or CTerm).", 13, 10
 s_menu  .text 27, "[2J", 27, "[H", "ANSI MUSIC TEST", 13, 10, 13, 10
         .text "1  a scale with CSI | (CTerm's own introducer)", 13, 10

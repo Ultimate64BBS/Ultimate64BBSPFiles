@@ -34,12 +34,12 @@ PF, L = build()
 
 
 class Music:
-    def __init__(self, term=1):
+    def __init__(self, term=1, caps=0x40):
         self.mem = ObservableMemory()
         for i, b in enumerate(PF):
             self.mem[0xE000 + i] = b
         self.mpu = MPU(memory=self.mem)
-        self.term, self.out, self.modes, self.after = term, [], [], []
+        self.term, self.caps, self.out, self.modes, self.after = term, caps, [], [], []
         self.svc = {a: n for n, a in L.items() if n.startswith("api_") and 0xFC00 <= a < 0xFD00}
 
     def call(self, addr, a=0, x=0, y=0):
@@ -56,6 +56,9 @@ class Music:
             if n:
                 if n == "api_term":
                     m.a, m.x = self.term, 80
+                elif n == "api_caps":
+                    m.a = self.caps
+                    m.p = (m.p & ~2) | (2 if m.a == 0 else 0)
                 elif n == "api_print":
                     p, buf = (m.y << 8) | m.a, bytearray()
                     while self.mem[p]:
@@ -88,6 +91,18 @@ class Music:
 
 
 class T(unittest.TestCase):
+    def test_no_music_for_this_caller_leaves_at_once_and_plays_nothing(self):
+        m = Music(caps=0)
+        self.assertEqual(m.start(), 1)
+        self.assertIn(b"Music is off", m.text())
+        self.assertNotIn(b"\x0e", m.text())
+        self.assertEqual(m.modes, [])
+
+    def test_music_allowed_gives_the_menu(self):
+        m = Music(caps=0x40)
+        self.assertEqual(m.start(), 0)
+        self.assertNotIn(b"Music is off", m.text())
+
     def test_a_caller_without_ansi_is_sent_away(self):
         for term in (0, 2):
             m = Music(term)
