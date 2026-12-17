@@ -17,6 +17,7 @@ terminal." and sent back (`pf_en2`, `api_term` = 2).
   screen: row 0 has the title and the Moves and Mines counters, rows 1 to 17 hold a frame with the 38 x 15 board inside it (one column per
   square, so 38 squares plus two frame columns are exactly 40 columns), and the last row says `H=HELP  CURSOR  SPACE=REVEAL  Q=QUIT`.
   The door paints the frame from `gameboard.seq` and then only updates single squares.
+- **40 column rows (2026-12-17):** a full 40 cell row double-spaces on a real Kernal screen (CCGMS), because the board adds cursor-left plus CR after the 40th byte. `mkmines.py` ends each full row with CR plus HOME and cursor-downs (`row_end`), and draws the last cell of row 23 alone.
 - **What Wheel of Fortune already proved on this board** (see `Games/WheelOfFortune`): raw PETSCII cursor codes through `api_print`
   work; the upper case set (`$8E`, put back with `$0E` on exit); `api_show` shows `NAME.P40` or `NAME.P80` (the 80 column board draws
   the 40 column screen 20 columns in); the C-Net colour codes of `api_mci` are turned into PETSCII colours; `api_term` gives the
@@ -65,7 +66,7 @@ at most 15 rows). The ANSI path stays as it is. `api_flush` after a cursor move 
 ### 5. Size
 
 PETSCII needs a goto that emits cursor keys, a PETSCII glyph table, the row repaint, 40 column texts for help, leaderboard and
-messages (upper case source text that goes out in lower case for the upper case set, as WOF's `lowr` does), and the 80 column offset.
+messages (upper case source text that goes out in lower case for the upper case set (WOF's `lowr` is gone: it uses the mixed set now)), and the 80 column offset.
 That is more than the 490 free bytes, so the game becomes two parts with `api_part`: the main part (game logic and the ANSI screens)
 and a PETSCII part (drawing, texts, help, leaderboard), as Wheel of Fortune is built. Parts are 4,080 bytes at most, and a part may not
 return into itself after the prompt's overlay replaced it, so the PETSCII part only draws and returns.
@@ -101,7 +102,7 @@ The ANSI tests must keep passing unchanged.
    blocks, no ornament. The title row and the key hint stay as planned.
 2. **Keys:** cursor keys, `SPACE`/`RETURN` reveal, `F` flag, plus `W A S D` and `I J K M` for callers without cursor keys.
 3. **80 columns:** in the first release (step f).
-4. **Character set:** the upper case set only, as WOF (`$8E`, back to `$0E` on exit).
+4. **Character set:** the upper case set only (`$8E`, back to `$0E` on exit). Note (2026-12-17): WOF moved to the mixed set for CCGMS; any PFile that sends `$8E` must send `$0E` when it leaves (Pac-Man now does), or the area prompt shows graphics.
 5. **Known bugs:** both are fixed in this work: only revealed squares count toward the win (the expected-failure test is turned into a
    normal one), and the first reveal is never a mine (a mine under it moves to the first free square).
 6. **ASCII callers:** still refused.
