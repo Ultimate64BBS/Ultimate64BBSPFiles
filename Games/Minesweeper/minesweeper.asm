@@ -94,6 +94,8 @@ _go     ldx phase
         beq quit_key
         cpx #PH_AGAIN
         beq again_key
+        cpx #PH_LB
+        bcs lb_event
 _stay   lda #PF_STAY
         rts
 _pk     cmp #$91                ; PETSCII: the cursor keys are the arrows 1-4, RETURN reveals, the letters are folded to $41-$5A
@@ -184,14 +186,40 @@ do_lb:
         beq _l
         lda #PF_STAY
         rts
-_l      lda #PH_ANY
+_l      lda #PH_LB+5            ; (the pieces come with the timer: the table is more than one event may print)
         sta phase
-        jsr show_lb
-        ldx #8                  ; (PETSCII: the leaderboard has its own "press a key" line)
-        lda #<s_anykey
-        ldy #>s_anykey
-        jsr say
+        lda #1
+        jsr api_after
         lda #PF_STAY
+        rts
+
+; lb_event: a timer event while the leaderboard is drawn: the next piece (part 1, function 13)
+lb_event:
+        cmp #0
+        bne _ig                 ; (a key: it waits for the timer; nothing to do)
+        ldx #13
+        jsr pet_fn
+        lda phase
+        cmp #PH_LB+9
+        beq _ra
+        cmp #PH_LB+4
+        beq _lv
+        inc phase
+        lda #2
+        jsr api_after
+_ig     lda #PF_STAY
+        rts
+_ra     lda #PH_ANY             ; the table is up: any key returns
+        sta phase
+        lda #PF_STAY
+        rts
+_lv     lda #PH_DONE
+        sta phase
+        ldx #10
+        lda #<s_leave
+        ldy #>s_leave
+        jsr say
+        lda #PF_LEAVE
         rts
 
 any_key:
@@ -220,8 +248,18 @@ quit_key:
 
 again_key:
         cmp #'Y'
-        bne _no
-        ldx #8
+        beq _yes
+        cmp #'N'
+        beq _no
+        cmp #13                 ; RETURN is a no (as it was); every other key is ignored
+        beq _no
+        ldx term
+        beq _ig
+        cmp #' '                ; (PETSCII: RETURN arrives as a space)
+        beq _no
+_ig     lda #PF_STAY
+        rts
+_yes    ldx #8
         lda #<s_yes
         ldy #>s_yes
         jsr say
@@ -234,14 +272,11 @@ _no     ldx #8
         jsr say
 
 exit_game:
-        lda #PH_DONE
+        lda #PH_LB              ; the leaderboard, then leave (lb_event)
         sta phase
-        jsr show_lb
-        ldx #10
-        lda #<s_leave
-        ldy #>s_leave
-        jsr say
-        lda #PF_LEAVE
+        lda #1
+        jsr api_after
+        lda #PF_STAY
         rts
 
 do_arrow:
@@ -884,33 +919,8 @@ _n      inc ax
 
 ; --- the store: record 0 the last winner (level, moves, handle), 1 the wins, 2 the mines hit
 save_winner:
-        ldx #31
-        lda #0
-_z      sta PF_SCRATCH,x
-        dex
-        bpl _z
-        lda #1
-        sta PF_SCRATCH
-        lda mines
-        sta PF_SCRATCH+1
-        lda moves
-        sta PF_SCRATCH+2
-        lda moves+1
-        sta PF_SCRATCH+3
-        jsr api_user
-        sta $FB
-        sty $FC
-        ldy #0
-_c      lda ($FB),y
-        beq _d
-        sta PF_SCRATCH+4,y
-        iny
-        cpy #27
-        bcc _c
-_d      lda #0
-        ldx #<PF_SCRATCH
-        ldy #>PF_SCRATCH
-        jmp api_store_put
+        ldx #14                 ; part 1: the win goes into the table
+        jmp pet_fn
 
 bump:   sta reck
         ldx #<(PF_SCRATCH+64)
@@ -931,73 +941,6 @@ _p      lda reck
         ldx #<(PF_SCRATCH+64)
         ldy #>(PF_SCRATCH+64)
         jmp api_store_put
-
-show_lb:
-        lda term
-        beq _sl
-        ldx #13
-        bne pet_fn
-_sl     lda #<s_lbhead
-        ldy #>s_lbhead
-        jsr api_mci
-        lda #0
-        ldx #<PF_SCRATCH
-        ldy #>PF_SCRATCH
-        jsr api_store_get
-        bcc _have
-        lda #<s_none
-        ldy #>s_none
-        jsr api_mci
-        jmp _cnts
-_have   lda #<s_lw1
-        ldy #>s_lw1
-        jsr api_mci
-        lda #<(PF_SCRATCH+4)
-        ldy #>(PF_SCRATCH+4)
-        jsr api_print
-        lda #<s_lw2
-        ldy #>s_lw2
-        jsr api_mci
-        lda PF_SCRATCH+1
-        ldy #0
-        jsr api_num
-        lda #<s_lw3
-        ldy #>s_lw3
-        jsr api_mci
-        lda PF_SCRATCH+2
-        ldy PF_SCRATCH+3
-        jsr api_num
-        lda #<s_lw4
-        ldy #>s_lw4
-        jsr api_mci
-_cnts   lda #1
-        ldx #<s_wins
-        ldy #>s_wins
-        jsr one_cnt
-        lda #2
-        ldx #<s_booms
-        ldy #>s_booms
-one_cnt:
-        stx oc_l                ; (not $FD/$FE: a service call may change them)
-        sty oc_h
-        pha
-        pla
-        ldx #<(PF_SCRATCH+64)
-        ldy #>(PF_SCRATCH+64)
-        jsr api_store_get
-        bcs _r
-        lda oc_l
-        ldy oc_h
-        jsr api_mci
-        lda PF_SCRATCH+65
-        ldy PF_SCRATCH+66
-        jsr api_num
-        lda #<s_nl
-        ldy #>s_nl
-        jmp api_mci
-_r      rts
-oc_l    .byte 0
-oc_h    .byte 0
 
 s_noansi .text 25, "n1Minesweeper needs an ANSI or PETSCII terminal.", 25, "n1", 0
 s_title  .text 25, "f1", 25, "cf Minesweeper! v0.2(beta)        ", 25, "c9by ", 25, "cb", "Enlightener!     ", 25, "c2", "Moves:       Mines:", 25, "n1", 0
@@ -1027,15 +970,6 @@ s_again  .text 25, "ce Play again? (y/N)? ", 0
 s_yes    .text 25, "cfYes", 0
 s_no     .text 25, "cfNo", 0
 s_leave  .text 27, "[?25h", 25, "n1", 0
-s_anykey .text 25, "cePress any key to return to the game.", 0
 s_nl     .text 25, "n1", 0
-s_lbhead .text 25, "f1", 25, "cbMinesweeper Leaderboard", 25, "n2", 0
-s_none   .text 25, "caNobody has cleared the minefield yet.", 25, "n2", 0
-s_lw1    .text 25, "caLast winner: ", 25, "cf", 0
-s_lw2    .text " ", 25, "cacleared mine level ", 25, "cf", 0
-s_lw3    .text 25, "ca in ", 25, "cf", 0
-s_lw4    .text 25, "ca moves.", 25, "n2", 0
-s_wins   .text 25, "caWins: ", 25, "cf", 0
-s_booms  .text 25, "caMines hit: ", 25, "cf", 0
 mkey    .text "WSDAIMKJ"
 mmov    .byte 1, 2, 3, 4, 1, 2, 3, 4

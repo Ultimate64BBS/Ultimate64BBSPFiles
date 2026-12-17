@@ -18,7 +18,7 @@ LB1     = PF_SCRATCH+160        ; the last winner's record and a counter record 
 LB2     = PF_SCRATCH+192
 
 pf_enter:
-        cmp #14
+        cmp #15
         bcs pf_input._x
         tax
         lda ft_lo,x
@@ -35,9 +35,9 @@ _x      clc
         rts
 
 ft_lo   .byte <pf_input._x, <f_paint, <f_flush, <f_count, <f_boom, <f_win, <f_quit, <f_again
-        .byte <pf_input._x, <pf_input._x, <f_leave, <f_help, <pf_input._x, <f_lb
+        .byte <pf_input._x, <pf_input._x, <f_leave, <f_help, <pf_input._x, <f_lb, <f_rec
 ft_hi   .byte >pf_input._x, >f_paint, >f_flush, >f_count, >f_boom, >f_win, >f_quit, >f_again
-        .byte >pf_input._x, >pf_input._x, >f_leave, >f_help, >pf_input._x, >f_lb
+        .byte >pf_input._x, >pf_input._x, >f_leave, >f_help, >pf_input._x, >f_lb, >f_rec
 
 ; --- building and sending a string
 ; bat: A = row, X = column of the 40 column screen: the cursor-move bytes (home, down, right) are appended to PF_SCRATCH at bix
@@ -338,95 +338,405 @@ f_help  lda #<s_help            ; (ANSI callers only: the text is here to keep t
         ldy #>s_help
         jmp api_mci
 
-; --- 13 the leaderboard
-f_lb    lda #<c_cls
+; --- 14 this win goes into the table: records 8..17, the best first (the level, then the fewer moves). The record of the newest win has byte 31 set
+; (the table shows it bright); every other record is put back with 0 there
+TB      = 8
+NEW     = PF_SCRATCH+160
+OLD     = PF_SCRATCH+192
+REC     = PF_SCRATCH+224
+f_rec   ldx #31
+        lda #0
+_c      sta NEW,x
+        dex
+        bpl _c
+        lda #1
+        sta NEW
+        sta NEW+31
+        lda mines
+        sta NEW+1
+        lda moves
+        sta NEW+2
+        lda moves+1
+        sta NEW+3
+        jsr api_user
+        sta $FB
+        sty $FC
+        ldy #0
+_h      lda ($FB),y
+        beq _hd
+        sta NEW+4,y
+        iny
+        cpy #16
+        bne _h
+_hd     jsr api_clock           ; AY = YYYY/MM/DD HH:MM:SS, C=1 no clock
+        bcs _nc
+        sta $FB
+        sty $FC
+        ldy #9
+_d      lda ($FB),y
+        sta NEW+20,y
+        dey
+        bpl _d
+_nc     lda #0
+        sta ri
+        sta rc
+_lp     lda ri
+        clc
+        adc #TB
+        ldx #<OLD
+        ldy #>OLD
+        jsr api_store_get
+        bcs _put                ; an empty slot: what we carry goes in and we are done
+        lda rc
+        bne _ins                ; (a record that is carried down goes in at once, a tie or not)
+        lda NEW+1               ; better than what is in the slot? (a tie goes below)
+        cmp OLD+1
+        bcc _nx
+        bne _ins
+        lda NEW+3
+        cmp OLD+3
+        bcc _ins
+        bne _nx
+        lda NEW+2
+        cmp OLD+2
+        bcc _ins
+_nx     lda OLD+31
+        beq _nn
+        lda #0
+        sta OLD+31
+        lda ri
+        clc
+        adc #TB
+        ldx #<OLD
+        ldy #>OLD
+        jsr api_store_put
+_nn     inc ri
+        lda ri
+        cmp #10
+        bcc _lp
+        rts                     ; (the last one fell off the table)
+_ins    lda ri
+        clc
+        adc #TB
+        ldx #<NEW
+        ldy #>NEW
+        jsr api_store_put
+        lda #1
+        sta rc
+        lda #0
+        sta OLD+31
+        ldx #31                 ; the record that was there is carried one slot down
+_cp     lda OLD,x
+        sta NEW,x
+        dex
+        bpl _cp
+        bmi _nn
+_put    lda ri
+        clc
+        adc #TB
+        ldx #<NEW
+        ldy #>NEW
+        jmp api_store_put
+ri      .byte 0
+rc      .byte 0
+
+; --- 13 a piece of the leaderboard (the phase says which: 6-10 when leaving, 11-15 when the L key asked for it). 0: the head, 1-3: places 1-3, 4-6, 7-9,
+; 4: place 10 and the foot. One event may print 400 bytes, so the main part draws one piece for each timer event.
+f_lb    lda phase
+        sec
+        sbc #6
+        cmp #5
+        bcc _c
+        sbc #5
+_c      sta lc
+        lda #0
+        sta bix
+        lda lc
+        bne _pl
+        lda term
+        bne _ph
+        lda #<s_head
+        ldy #>s_head
+        jmp api_print
+_ph     lda #<c_cls
         ldy #>c_cls
         jsr api_print
-        lda #<m_lbt
-        ldy #>m_lbt
-        jsr pmsg
-        lda #0
-        ldx #<LB1
-        ldy #>LB1
-        jsr api_store_get
-        bcc _have
-        lda #<m_none
-        ldy #>m_none
-        jsr pmsg
-        jmp _cnts
-_have   lda #<m_lw1
-        ldy #>m_lw1
-        jsr pmsg
-        ldx #0                  ; the handle in the codes of the lower case set
-_h      lda LB1+4,x
-        beq _hd
-        cmp #'A'
-        bcc _hs
-        cmp #'Z'+1
-        bcs _lo
-        ora #$80                ; A-Z: the codes $C1-$DA are the capitals of the lower case set
-        bne _hs
-_lo     cmp #'a'
-        bcc _hs
-        cmp #'z'+1
-        bcs _hs
-        and #$DF                ; a-z: $41-$5A
-_hs     sta PF_SCRATCH,x
-        inx
-        cpx #27
-        bcc _h
-_hd     lda #0
-        sta PF_SCRATCH,x
-        lda #<PF_SCRATCH
-        ldy #>PF_SCRATCH
-        jsr api_print
-        lda #<m_lw2
-        ldy #>m_lw2
-        jsr pmsg                ; (a row message: its row byte must not go out raw)
-        lda LB1+1
-        ldy #0
-        jsr api_num
-        lda #<m_lw3
-        ldy #>m_lw3
-        jsr api_print
-        lda LB1+2
-        ldy LB1+3
-        jsr api_num
-        lda #<m_lw4
-        ldy #>m_lw4
-        jsr api_print
-_cnts   lda #1
-        ldx #<m_wins
-        ldy #>m_wins
-        jsr one_cnt
-        lda #2
-        ldx #<m_booms
-        ldy #>m_booms
-        jsr one_cnt
+        lda #<m_lbh
+        ldy #>m_lbh
+        jmp pmsg
+_pl     sec
+        sbc #1
+        sta pi
+        asl a
+        clc
+        adc pi
+        sta pi                  ; the first place of this piece
+        lda #3
+        sta pn
+        lda lc
+        cmp #4
+        bne _each
+        lda #1
+        sta pn
+_each   jsr line
+        inc pi
+        dec pn
+        bne _each
+        lda lc
+        cmp #4
+        bne _out
         lda phase
-        cmp #PH_DONE
-        beq _x
-        lda #<m_any
-        ldy #>m_any
-        jsr pmsg
-_x      clc
+        cmp #11
+        bcs _any
+        jsr clr_new             ; (shown once: it is not new any more)
+        lda term
+        bne _out
+        lda #<s_low
+        ldy #>s_low
+        jsr ob_str
+        jmp _out
+_any    lda term
+        bne _out
+        lda #<s_foot
+        ldy #>s_foot
+        jsr ob_str
+_out    jmp pout
+lc      .byte 0
+pi      .byte 0
+pn      .byte 0
+lx      .byte 0
+
+; clr_new: the record of the newest win is not new any more
+clr_new lda #0
+        sta pi
+_k      lda pi
+        clc
+        adc #TB
+        ldx #<REC
+        ldy #>REC
+        jsr api_store_get
+        bcs _n
+        lda REC+31
+        beq _n
+        lda #0
+        sta REC+31
+        lda pi
+        clc
+        adc #TB
+        ldx #<REC
+        ldy #>REC
+        jsr api_store_put
+_n      inc pi
+        lda pi
+        cmp #10
+        bcc _k
         rts
 
-; one_cnt: A = the record, X/Y = its label (a one line message): the label, then the number, when there is such a record
-one_cnt stx pml
-        sty pmh
-        ldx #<LB2
-        ldy #>LB2
+; line: place pi (0-9) is appended to the output
+line    lda pi
+        clc
+        adc #TB
+        ldx #<REC
+        ldy #>REC
         jsr api_store_get
-        bcs _r
-        lda pml
-        ldy pmh
-        jsr pmsg
-        lda LB2+1
-        ldy LB2+2
-        jmp api_num
+        lda #1
+        bcc _e
+        lda #0
+_e      sta lx
+        beq _lo                 ; the newest win is bright
+        lda REC+31
+        bne _hi
+_lo     lda term
+        bne _lp
+        lda #<s_lo
+        ldy #>s_lo
+        bne _cc
+_lp     lda #$9F
+        jsr ob_put
+        jmp _at
+_hi     lda term
+        bne _hp
+        lda #<s_hi
+        ldy #>s_hi
+_cc     jsr ob_str
+        jmp _at
+_hp     lda #$9E
+        jsr ob_put
+_at     lda term
+        bne _pa
+        lda pi
+        clc
+        adc #7
+        ldx #15
+        jsr ob_goto
+        jmp _rk
+_pa     lda pi
+        clc
+        adc #4
+        ldx #1
+        jsr bat
+_rk     lda pi
+        clc
+        adc #1
+        ldy #0
+        ldx #2
+        jsr ob_dec
+        lda #'.'
+        jsr ob_put
+        lda #' '
+        jsr ob_put
+        lda lx
+        bne _ex
+        lda #'-'
+        jsr ob_put
+        jsr ob_put
+        jmp ob_put
+_ex     lda #0
+        sta nx
+_nm     ldx nx
+        lda REC+4,x
+        bne _ch
+        lda #' '
+        bne _o
+_ch     ldy term                ; (PETSCII, lower case set: a-z are $41-$5A, A-Z $C1-$DA)
+        beq _o
+        cmp #'A'
+        bcc _o
+        cmp #'Z'+1
+        bcs _lc
+        ora #$80
+        bne _o
+_lc     cmp #'a'
+        bcc _o
+        cmp #'z'+1
+        bcs _o
+        and #$DF
+_o      jsr ob_put
+        inc nx
+        lda nx
+        cmp #16
+        bne _nm
+        lda #' '
+        jsr ob_put
+        lda term
+        bne _g1
+        lda #' '
+        jsr ob_put
+_g1     lda REC+1
+        ldy #0
+        ldx #5
+        jsr ob_dec
+        lda #' '
+        jsr ob_put
+        lda term
+        bne _g2
+        lda #' '
+        jsr ob_put
+_g2     lda REC+2
+        ldy REC+3
+        ldx #5
+        jsr ob_dec
+        lda term
+        bne _no
+        lda #' '
+        jsr ob_put
+        jsr ob_put
+        ldx #20
+_dt     stx nx
+        lda REC,x
+        jsr ob_put
+        ldx nx
+        inx
+        cpx #30
+        bne _dt
+_no     rts
+nx      .byte 0
+
+; --- the output buffer is PF_SCRATCH (bix long); the pieces go out in one api_print
+ob_put  ldx bix
+        sta PF_SCRATCH,x
+        inc bix
+        rts
+ob_str  sta $FB
+        sty $FC
+        ldy #0
+_l      lda ($FB),y
+        beq _r
+        sty ot
+        jsr ob_put
+        ldy ot
+        iny
+        bne _l
 _r      rts
-pml     .byte 0                 ; the line pointer of pmsg and one_cnt (not $FB-$FE: a service call may change them)
+ot      .byte 0
+; ob_goto: ESC [ A ; X H
+ob_goto sta gr
+        stx gc
+        lda #27
+        jsr ob_put
+        lda #'['
+        jsr ob_put
+        lda gr
+        ldy #0
+        ldx #1
+        jsr ob_dec
+        lda #';'
+        jsr ob_put
+        lda gc
+        ldy #0
+        ldx #1
+        jsr ob_dec
+        lda #'H'
+        jmp ob_put
+gr      .byte 0
+gc      .byte 0
+; ob_dec: AY = a number, X = its width at least (blanks in front)
+ob_dec  sta dl
+        sty dh
+        stx dw
+        lda #0
+        sta dn
+_d      lda #0
+        ldy #16
+_dv     asl dl
+        rol dh
+        rol a
+        cmp #10
+        bcc _n
+        sbc #10
+        inc dl
+_n      dey
+        bne _dv
+        ora #'0'
+        ldx dn
+        sta dt,x
+        inc dn
+        lda dl
+        ora dh
+        bne _d
+_pd     lda dn
+        cmp dw
+        bcs _go
+        lda #' '
+        jsr ob_put
+        dec dw
+        jmp _pd
+_go     ldx dn
+_o      stx dx
+        lda dt-1,x
+        jsr ob_put
+        ldx dx
+        dex
+        bne _o
+        rts
+dl      .byte 0
+dh      .byte 0
+dw      .byte 0
+dn      .byte 0
+dx      .byte 0
+dt      .fill 6
+
+pml     .byte 0                 ; the line pointer of pmsg (not $FB-$FE: a service call may change them)
 pmh     .byte 0
 
         .include "MSBITS.INC"
@@ -455,22 +765,10 @@ m_quit   .byte 23, $9A
          .text "yellow bellied coward? ", $9E, "(Y/N)", 0, 0
 m_again  .byte 24, $9E
          .text " Play again? (Y/N)?", 0, 0
-m_any    .byte 22, $9E
-         .text "Press any key to return to the game.", 0, 0
-m_lbt    .byte 1, $9E
-         .text "     Minesweeper Leaderboard", 0, 0
-m_none   .byte 3, $99
-         .text "Nobody has cleared the minefield yet.", 0, 0
-m_lw1    .byte 3, $99
-         .text "Last winner: ", $9E, 0, 0
-m_lw2    .byte 4, $99
-         .text "Cleared mine level ", $9E, 0, 0
-m_lw3    .text $99, " in ", $9E, 0
-m_lw4    .text $99, " moves.", 0
-m_wins   .byte 6, $99
-         .text "Wins: ", $9E, 0, 0
-m_booms  .byte 7, $99
-         .text "Mines hit: ", $9E, 0, 0
+m_lbh    .byte 1, $9E
+         .text "     Minesweeper Leaderboard", 0
+         .byte 3, $1E
+         .text "     Name                Mines Moves", 0, 0
         .enc "none"
 
 s_help   .text 25, "f1", 25, "cf                               Minesweeper Help", 25, "n2"
@@ -486,3 +784,11 @@ s_help   .text 25, "f1", 25, "cf                               Minesweeper Help"
         .text 25, "c27If you reveal an empty square, all adjacent empty squares will also be", 25, "n1"
         .text "revealed automatically, along with any numbered squares bordering them.", 25, "n2"
         .text 25, "cePress any key to return to the game.", 0
+
+s_head  .text 27, "[2J", 27, "[1;33m", 27, "[2;29HM I N E S W E E P E R"
+        .text 27, "[1;37m", 27, "[4;34HLEADERBOARD"
+        .text 27, "[0;32m", 27, "[6;19HNAME", 27, "[6;37HMINES", 27, "[6;44HMOVES", 27, "[6;51HDATE", 0
+s_hi    .text 27, "[1;33m", 0
+s_lo    .text 27, "[0;36m", 0
+s_foot  .text 27, "[1;37m", 27, "[21;19HPress any key to return to the game.", 0
+s_low   .text 27, "[22;1H", 0

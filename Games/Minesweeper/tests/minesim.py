@@ -167,7 +167,7 @@ class Board:
             "api_mci": self._say_str, "api_print": self._say_str, "api_putc": self._putc,
             "api_num": self._num, "api_rand": self._rand, "api_user": self._user,
             "api_store_get": self._store_get, "api_store_put": self._store_put,
-            "api_part": self._part, "api_show": self._show,
+            "api_part": self._part, "api_show": self._show, "api_after": self._after, "api_clock": self._clock,
         }
         self.scr = Pet(40)
         self.chunks = []       # every string the PFile printed (api_print is at most 253 bytes a call)
@@ -270,6 +270,17 @@ class Board:
         for i, b in enumerate(saved):
             self.mem[0xE000 + i] = b
 
+    def _after(self):
+        self.timer = True
+        self._setc(False)
+
+    def _clock(self):
+        for i, c in enumerate(b"2026/12/16 10:00:00"):
+            self.mem[0x0360 + i] = c
+        self.mpu.a = 0x60
+        self.mpu.y = 0x03
+        self._setc(False)
+
     def _rand(self):
         self.mpu.a = self.rng.randrange(256)
 
@@ -311,7 +322,12 @@ class Board:
         self.out = []
         if isinstance(ch, str):
             ch = ord(ch)
-        return self.call(self.L["pf_input"], a=ch, y=0)
+        self.timer = False
+        a = self.call(self.L["pf_input"], a=ch, y=0)
+        while self.timer and a != LEAVE:          # api_after: the timer events come at once
+            self.timer = False
+            a = self.call(self.L["pf_input"], a=0, y=0xFF)
+        return a
 
     def keys(self, s):
         for ch in s:
@@ -375,6 +391,19 @@ class Board:
 
     def store_rec(self, rec):
         return self.store.get(rec)
+
+
+def trec(level, moves, name=b"tester", date=b"2026/12/01", flag=0):
+    """a record of the top ten (records 8-17)"""
+    r = bytearray(32)
+    r[0] = 1
+    r[1] = level
+    r[2] = moves & 255
+    r[3] = moves >> 8
+    r[4:4 + len(name)] = name
+    r[20:30] = date
+    r[31] = flag
+    return bytes(r)
 
 
 def new_board(**kw):
@@ -597,7 +626,27 @@ class Menus(unittest.TestCase):
         a = b.key("N")
         self.assertEqual(a, LEAVE)
         self.assertEqual(b.byte("phase"), PH_DONE)
-        self.assertIn("Leaderboard", b.text())
+        self.assertIn("LEADERBOARD", b.text())
+
+    def test_play_again_ignores_every_key_but_y_n_and_return(self):
+        for term in (1, 2):
+            b = new_board() if term == 1 else self.pet_board()
+            b.layout(mines=[(3, 3)])
+            b.place_cursor(3, 3)
+            b.key(" ")
+            self.assertEqual(b.byte("phase"), PH_AGAIN)
+            for k in ("x", "q", "f", 0x1D, 0x91):
+                if term == 1 and k == " ":
+                    continue
+                self.assertEqual(b.key(k), STAY, repr(k))
+                self.assertEqual(b.byte("phase"), PH_AGAIN, repr(k))
+            self.assertEqual(b.key(13 if term == 1 else 13), LEAVE, "RETURN is a no")
+
+    def pet_board(self):
+        b = Board()
+        b.cols = 40
+        b.start(term=2)
+        return b
 
     def test_play_again_y_starts_a_new_board(self):
         b = new_board()
@@ -621,26 +670,77 @@ class Leaderboard(unittest.TestCase):
         b.place_cursor(*revealed[-1])
         b.key(" ")
 
-    def test_empty_board_says_nobody_has_won(self):
+    def test_empty_table_shows_the_head_and_dashes(self):
         b = new_board()
         b.key("L")
-        self.assertIn("Nobody has cleared", b.text())
+        self.assertIn("M I N E S W E E P E R", b.text())
+        self.assertIn("LEADERBOARD", b.text())
+        self.assertEqual(b.text().count("---"), 10, "ten empty places")
+        self.assertIn("Press any key to return", b.text())
+        self.assertEqual(b.byte("phase"), PH_ANY)
         b.key("x")
         self.assertEqual(b.byte("phase"), PH_PLAY)
+
+    def test_every_piece_fits_one_event(self):
+        b = new_board()
+        for i in range(10):
+            b.store[8 + i] = trec(50 - i, 100 + i, b"abcdefghijklmnop")
+        b.chunks = []
+        b.key("L")
+        self.assertEqual(len(b.chunks), 5, "a piece for each timer event")
+        self.assertTrue(all(len(c) <= 253 for c in b.chunks), [len(c) for c in b.chunks])
+        self.assertIn("abcdefghijklmnop", b.text())
 
     def test_a_win_is_saved_and_shown(self):
         b = new_board()
         self._win_once(b)
-        rec0 = b.store_rec(0)
-        self.assertIsNotNone(rec0)
-        self.assertEqual(rec0[0], 1)
-        self.assertEqual(rec0[1], 10, "the mine level of the win")
-        self.assertEqual(rec0[4:10], b"tester")
+        rec = b.store_rec(8)
+        self.assertIsNotNone(rec)
+        self.assertEqual(rec[0], 1)
+        self.assertEqual(rec[1], 10, "the mine level of the win")
+        self.assertEqual(rec[2] | rec[3] << 8, 1, "the moves")
+        self.assertEqual(rec[4:10], b"tester")
+        self.assertEqual(rec[20:30], b"2026/12/16")
+        self.assertEqual(rec[31], 1, "the newest win")
         self.assertEqual(b.store_rec(1)[1], 1, "one win in record 1")
-        b.key("L")
-        self.assertIn("Last winner", b.text())
-        self.assertIn("tester", b.text())
-        self.assertIn("Wins: ", b.text())
+        self.assertEqual(b.key("N"), LEAVE)        # (leaving shows the leaderboard)
+        txt = b.text()
+        self.assertIn("tester", txt)
+        self.assertIn("2026/12/16", txt)
+        self.assertLess(txt.index("\x1b[1;33m", txt.index("LEADERBOARD")), txt.index("tester"), "the newest win is bright")
+        self.assertEqual(b.store_rec(8)[31], 0, "shown once: not new any more")
+
+    def test_the_table_is_ordered_by_level_then_moves(self):
+        b = new_board()
+        b.store[8] = trec(30, 20, b"a")
+        b.store[9] = trec(10, 5, b"b")
+        b.store[10] = trec(10, 90, b"c", flag=1)      # (the last win of an earlier visit)
+        self._win_once(b)                              # level 10 in one move: above b
+        got = [(b.store_rec(i)[1], b.store_rec(i)[2], bytes(b.store_rec(i)[4:5]), b.store_rec(i)[31]) for i in range(8, 12)]
+        self.assertEqual(got, [(30, 20, b"a", 0), (10, 1, b"t", 1), (10, 5, b"b", 0), (10, 90, b"c", 0)])
+
+    def test_a_tie_is_carried_down_not_lost(self):
+        b = new_board()
+        b.store[8] = trec(10, 1, b"a")
+        b.store[9] = trec(10, 1, b"b")
+        b.store[10] = trec(10, 1, b"c")
+        self._win_once(b)                              # the same level and moves: it goes below a, b and c
+        names = [bytes(b.store_rec(i)[4:5]) for i in range(8, 12) if b.store_rec(i)]
+        self.assertEqual(names, [b"a", b"b", b"c", b"t"])
+
+    def test_a_full_table_drops_the_last_and_a_bad_win_does_not_enter(self):
+        b = new_board()
+        for i in range(10):
+            b.store[8 + i] = trec(100, 10 + i, b"x%d" % i, flag=1 if i == 3 else 0)
+        self._win_once(b)                              # level 10: worse than all ten
+        self.assertEqual([bytes(b.store_rec(i)[4:6]) for i in range(8, 18)], [b"x%d" % i for i in range(10)])
+        self.assertEqual([b.store_rec(i)[31] for i in range(8, 18)], [0] * 10, "the old mark is gone")
+        b = new_board()
+        for i in range(10):
+            b.store[8 + i] = trec(5, 10 + i, b"y%d" % i)
+        self._win_once(b)                              # level 10: the best
+        self.assertEqual(bytes(b.store_rec(8)[4:10]), b"tester")
+        self.assertEqual(bytes(b.store_rec(17)[4:6]), b"y8", "the last one fell off")
 
     def test_the_wins_count_goes_up_each_win(self):
         b = new_board()
@@ -851,7 +951,7 @@ class Petscii(unittest.TestCase):
         self.assertIn("Congratulations!", b.scr.lrow(HP + 3))
         self.assertIn("Minefield cleared!", b.scr.lrow(HP + 3))
         self.assertEqual(self.sq(b, 0, 0)[:3], (ord("*"), GRN, False))
-        self.assertIn(0, b.store, "the winner is saved")
+        self.assertIn(8, b.store, "the winner is saved")
 
     def test_quit_asks_and_no_goes_back_to_the_board(self):
         b = self.pet()
@@ -871,20 +971,25 @@ class Petscii(unittest.TestCase):
         b.key("q")
         self.assertEqual(b.key("y"), LEAVE)
         self.assertIn("Minesweeper Leaderboard", b.scr.lrow(1))
-        self.assertIn("Nobody has cleared", b.scr.lrow(3))
+        self.assertIn("Name", b.scr.lrow(3))
+        self.assertIn("1. ---", b.scr.lrow(4))
+        self.assertIn("10. ---", b.scr.lrow(13))
         self.assertNotIn("Press any key", b.scr.lrow(22))
+        self.assertEqual(b.scr.bad, [])
+        self.assertTrue(all(len(c) <= 253 for c in b.chunks))
 
-    def test_the_leaderboard_shows_the_last_winner_and_the_counters(self):
+    def test_the_leaderboard_shows_the_places(self):
         b = self.pet()
-        b.store[0] = bytes([1, 30, 12, 0]) + b"Tester\0" + bytes(20)
-        b.store[1] = bytes([1, 4, 0]) + bytes(29)
-        b.store[2] = bytes([1, 2, 0]) + bytes(29)
+        b.store[8] = trec(30, 12, b"Enlightener", flag=1)
+        b.store[9] = trec(10, 345, b"tester")
         b.key("q")
         b.key("y")
-        self.assertIn("Last winner: Tester", b.scr.lrow(3))
-        self.assertIn("Cleared mine level 30 in 12 moves", b.scr.lrow(4))
-        self.assertIn("Wins: 4", b.scr.lrow(6))
-        self.assertIn("Mines hit: 2", b.scr.lrow(7))
+        self.assertEqual(b.scr.lrow(4)[1:33], " 1. %-16s %5d %5d" % ("Enlightener", 30, 12))
+        self.assertEqual(b.scr.lrow(5)[1:33], " 2. %-16s %5d %5d" % ("tester", 10, 345))
+        self.assertIn("3. ---", b.scr.lrow(6))
+        self.assertEqual(b.scr.cells[4][1][1], 0x9E, "the newest win is yellow")
+        self.assertEqual(b.scr.cells[5][1][1], 0x9F, "the others cyan")
+        self.assertEqual(b.store_rec(8)[31], 0, "shown once")
         self.assertEqual(b.scr.bad, [])
 
     def test_80_columns_stand_20_columns_in(self):

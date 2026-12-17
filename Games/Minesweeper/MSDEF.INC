@@ -8,6 +8,7 @@ PH_ANY   = 2                    ; help or leaderboard: any key returns
 PH_QUIT  = 3
 PH_AGAIN = 4
 PH_DONE  = 5
+PH_LB    = 6                    ; the leaderboard is being drawn, a piece for each timer event: 6-10 when leaving, 11-15 when the L key asked for it
 
 ; the state (256 bytes per node)
 cx      = PF_STATE+0
