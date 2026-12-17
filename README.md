@@ -12,7 +12,7 @@ PFiles are grouped in category folders: `Games/` for games and `Media/` for thin
 | PFile | Folder | What it is |
 | --- | --- | --- |
 | Minesweeper | [Games/Minesweeper/](Games/Minesweeper/README.md) | a 6502 port of the C-Net Minesweeper door, ANSI terminals only; tests, CI and releases |
-| EtchASketch | [Games/EtchASketch/](Games/EtchASketch/README.md) | CNet-A-Sketch, a port of Dotoran's Etch-A-Sketch for ANSI terminals; simulator tests |
+| EtchASketch | [Games/EtchASketch/](Games/EtchASketch/README.md) | CNet-A-Sketch, a port of Dotoran's Etch-A-Sketch for ANSI and PETSCII terminals; simulator tests |
 | Wheel of Fortune | [Games/WheelOfFortune/](Games/WheelOfFortune/README.md) | a port of Dotoran's Wheel of Fortune v6.80, in progress; the tools and the build are tested, the game logic is not yet |
 | RandomImages | [Media/RandomImages/](Media/RandomImages/README.md) | RANDIMG: shows a random ANSI or PETSCII picture, never the same one twice until all were seen; 139 ANSI pictures; picture and list tests |
 

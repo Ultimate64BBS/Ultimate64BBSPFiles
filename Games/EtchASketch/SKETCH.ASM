@@ -1,17 +1,27 @@
-; SKETCH.ASM - CNet-A-Sketch for the Ultimate64 BBS: an Etch-A-Sketch on an ANSI terminal.
+; SKETCH.ASM - CNet-A-Sketch for the Ultimate64 BBS: an Etch-A-Sketch on an ANSI or a PETSCII terminal.
 ; Port of Dotoran's CNet-A-Sketch v0.50 for C-Net Amiga (the frame is his art). Arrow keys draw, E erases, Q leaves.
 ; Left out: the save slots (no per-caller files for a PFile yet), the "Play" key (it only said Not Yet).
 ;
 ; The picture is the 73 x 18 canvas inside ART/FRAME.ANS. A PFile cannot keep 1314 cells, so it keeps the path:
 ; 2 bits a move from where the drawing started (PF_STATE, 992 moves). A cell's lines are found by replaying the path.
 ; After the last move the pen goes on drawing, but crossings of the new moves are no longer merged.
+; PETSCII callers (40 or 80 columns) get a smaller canvas (35 x 17, ART/FRAME.P40), the cursor keys arrive as single bytes,
+; and the cursor is moved with home / up / down / left / right codes (the code tracks where it is: cr, cc), as WOF does.
+; The terminal is asked again at every event (api_term) and kept in v_pet for the length of the event.
         .enc "none"
         .include "u64bbs.inc"
         * = $E000
         #pf_header pf_enter, pf_input
 
-ROWS    = 18
+ROWS    = 18                    ; the ANSI canvas (the PETSCII one is in rows_t and cols_t)
 COLS    = 73
+ROWS_P  = 17
+COLS_P  = 35
+ROFF_P  = 2                     ; PETSCII: the canvas starts on screen row 2, column 2
+COFF_P  = 2
+KROW    = 21                    ; PETSCII: the knobs' row, left knob at column 3, right knob at column 34
+KNL     = 3
+KNR     = 34
 S_ROW   = PF_STATE              ; the pen, 0 based
 S_COL   = PF_STATE+1
 S_ESC   = PF_STATE+2            ; 0, 1 after ESC, 2 after ESC [
@@ -24,6 +34,9 @@ MAXMV   = 992
 
 bo      = $FB                   ; output index into PF_SCRATCH
 sp      = $FC                   ; string pointer
+v_pet   = PF_SCRATCH+237        ; 0 ANSI, 1 PETSCII (set at the start of every event)
+cr      = PF_SCRATCH+238        ; PETSCII: the screen row and column the cursor is on while the output is built
+cc      = PF_SCRATCH+239
 v_dir   = PF_SCRATCH+240
 t_r     = PF_SCRATCH+241
 t_c     = PF_SCRATCH+242
@@ -43,23 +56,23 @@ p_c     = PF_SCRATCH+255
 
 pf_enter:
         jsr api_term
+        ldx #0
         cmp #1
-        beq _ansi
+        beq _ok
+        inx
         cmp #2
-        beq _pet
+        beq _ok
         lda #<s_need
         ldy #>s_need
-        bne _pr
-_pet    lda #<s_needp           ; PETSCII callers: the same words in their letters (the case is the other way round)
-        ldy #>s_needp
-_pr     jsr api_print
+        jsr api_print
         lda #PF_LEAVE
         clc
         rts
-_ansi   lda #8
+_ok     stx v_pet
+        lda start_r,x
         sta S_ROW
         sta S_SR
-        lda #35
+        lda start_c,x
         sta S_COL
         sta S_SC
         lda #0
@@ -77,6 +90,16 @@ _ansi   lda #8
         rts
 
 pf_input:
+        pha
+        jsr api_term
+        ldx #0
+        cmp #2
+        bne _t0
+        inx
+_t0     stx v_pet
+        pla
+        cpx #0
+        bne _petkey
         ldx S_ESC
         bne _inesc
         cmp #27
@@ -138,12 +161,42 @@ _erase  jsr unlight
         rts
 _quit   lda #<s_bye
         ldy #>s_bye
-        jsr api_print
+        ldx v_pet
+        beq _qp
+        lda #<s_byep
+        ldy #>s_byep
+_qp     jsr api_print
         lda #PF_LEAVE
         clc
         rts
 
+; PETSCII: the keys (cursor up, right, down, left = N E S W), Q and E (the letters come as $41, $C1 or $61)
+_petkey ldx #3
+_pk     cmp pet_keys,x
+        beq _pm
+        dex
+        bpl _pk
+        and #$7F
+        and #$DF
+        cmp #'Q'
+        beq _quit
+        cmp #'E'
+        beq _erase
+        lda #PF_STAY
+        clc
+        rts
+_pm     txa
+        jsr do_move
+        lda #PF_STAY
+        clc
+        rts
+
 d_of    .byte 0, 2, 1, 3        ; for A B C D
+pet_keys .byte $91, $1D, $11, $9D
+rows_t  .byte ROWS, ROWS_P
+cols_t  .byte COLS, COLS_P
+start_r .byte 8, 8
+start_c .byte 35, 17
 
 clr_hist:                       ; all 248 history bytes (bpl would stop at 246: it only sees X < 128)
         ldx #247
@@ -169,6 +222,7 @@ _c      lda n_frame,x
 pen:
         lda #0
         sta bo
+        jsr home_p              ; (PETSCII: the cursor is somewhere after the frame)
         lda S_ROW
         sta t_r
         lda S_COL
@@ -189,6 +243,7 @@ do_move:
         sta mv
         lda #0
         sta bo
+        jsr home_p              ; (PETSCII: every move starts from the home position: nothing printed in between can throw it off)
         lda S_ROW
         sta t_r
         lda S_COL
@@ -286,18 +341,21 @@ _norec  jsr unlight_buf         ; the knob that was lit goes back, this move's k
 
 ; step_n: (n_r, n_c) one step in direction v_dir, wrapping
 step_n:
+        ldx v_pet
         lda v_dir
         bne _e
         dec n_r
         bpl _x
-        lda #ROWS-1
+        lda rows_t,x
+        sec
+        sbc #1
         sta n_r
         rts
 _e      cmp #1
         bne _s
         inc n_c
         lda n_c
-        cmp #COLS
+        cmp cols_t,x
         bcc _x
         lda #0
         sta n_c
@@ -306,14 +364,16 @@ _s      cmp #2
         bne _w
         inc n_r
         lda n_r
-        cmp #ROWS
+        cmp rows_t,x
         bcc _x
         lda #0
         sta n_r
         rts
 _w      dec n_c
         bpl _x
-        lda #COLS-1
+        lda cols_t,x
+        sec
+        sbc #1
         sta n_c
         rts
 
@@ -433,6 +493,17 @@ _o      pla
         adc #'0'
         jmp b_byte
 put_goto:                       ; ESC [ line ; col H for the cell (t_r, t_c)
+        lda v_pet
+        beq _a
+        lda t_c                 ; PETSCII: the cursor codes that lead there
+        clc
+        adc #COFF_P
+        tax
+        lda t_r
+        clc
+        adc #ROFF_P
+        jmp goto_rc
+_a
         lda #27
         jsr b_byte
         lda #'['
@@ -451,6 +522,10 @@ put_goto:                       ; ESC [ line ; col H for the cell (t_r, t_c)
         jmp b_byte
 ; put_cell: the cell (t_r, t_c) with the lines w_m: v_dir 0 pen (black), 1 trail (dark grey)
 put_cell:
+        lda v_pet
+        beq _a
+        jmp put_cell_p
+_a
         jsr put_goto
         lda v_dir
         bne _tr
@@ -473,6 +548,10 @@ _o      jmp b_byte
 
 ; the knobs: row 21, left at column 4, right at column 75
 light_buf:                      ; the knob of the move v_dir is lit
+        lda v_pet
+        beq _a
+        jmp light_p
+_a
         lda mv
         and #1
         beq _r                  ; N, S: the right knob
@@ -506,6 +585,10 @@ _q      jsr b_z
         sta S_KNOB
         rts
 unlight_buf:                    ; the knob that was lit goes back
+        lda v_pet
+        beq _a
+        jmp unlight_p
+_a
         lda S_KNOB
         beq _x
         cmp #1
@@ -527,6 +610,129 @@ unlight:                        ; (for erase: nothing is left lit)
         sta S_KNOB
         rts
 
+;
+; --- PETSCII output: the cursor is moved with $13 home, $11 down, $91 up, $1D right, $9D left; (cr, cc) is where it is
+home_p:
+        lda v_pet
+        beq _r
+        lda #0
+        sta cr
+        sta cc
+        lda #$13
+        jmp b_byte
+_r      rts
+goto_rc:                        ; A = the screen row, X = the column: the codes that move the cursor there from (cr, cc)
+        stx v_tmp
+        tax
+        sec
+        sbc cr
+        stx cr
+        beq _h
+        bcs _dn
+        eor #$FF
+        adc #1                  ; (the carry is clear: the borrow)
+        tay
+        lda #$91
+        bne _vl
+_dn     tay
+        lda #$11
+_vl     jsr b_byte
+        dey
+        bne _vl
+_h      ldx v_tmp
+        txa
+        sec
+        sbc cc
+        stx cc
+        beq _x
+        bcs _rt
+        eor #$FF
+        adc #1
+        tay
+        lda #$9D
+        bne _hl
+_rt     tay
+        lda #$1D
+_hl     jsr b_byte
+        dey
+        bne _hl
+_x      rts
+put_cell_p:                     ; the cell (t_r, t_c) with the lines w_m: the pen yellow, the trail white
+        jsr put_goto
+        lda v_dir
+        bne _tr
+        lda #$9E
+        bne _c
+_tr     lda #$05
+_c      jsr b_byte
+        ldx w_m
+        bne _g
+        lda v_dir
+        bne _sp
+        lda #$12                ; the pen on an empty cell: a block
+        jsr b_byte
+        lda #' '
+        jsr b_byte
+        lda #$92
+        bne _o
+_sp     lda #' '
+        bne _o
+_g      lda glyph_p,x
+_o      jsr b_byte
+        inc cc
+        rts
+light_p:                        ; the knob of the move mv lights (white, with the arrow as holes)
+        lda mv
+        and #1
+        beq _r
+        ldx #KNL                ; E W: the left knob
+        ldy #1
+        bne _k
+_r      ldx #KNR                ; N S: the right knob
+        ldy #2
+_k      sty S_KNOB
+        lda #KROW
+        jsr goto_rc
+        lda #$05
+        jsr b_byte
+        lda #$12
+        jsr b_byte
+        ldx mv
+        lda kch,x
+        jsr b_byte
+        jsr b_byte
+        lda #$92
+        jsr b_byte
+        inc cc
+        inc cc
+        rts
+unlight_p:                      ; the knob that was lit goes back to a white block
+        lda S_KNOB
+        beq _x
+        ldx #KNL
+        cmp #1
+        beq _k
+        ldx #KNR
+_k      lda #KROW
+        jsr goto_rc
+        lda #$05
+        jsr b_byte
+        lda #$12
+        jsr b_byte
+        lda #' '
+        jsr b_byte
+        jsr b_byte
+        lda #$92
+        jsr b_byte
+        inc cc
+        inc cc
+        lda #0
+        sta S_KNOB
+_x      rts
+kch     .byte $5E, '>', 'V', '<'        ; N E S W: an up arrow, >, V, <
+; PETSCII line graphics by the sides of a cell (1 N, 2 E, 4 S, 8 W): space, | - corners, tees, cross
+glyph_p .byte ' ', $DD, $C0, $AD, $DD, $DD, $B0, $AB, $C0, $BD, $C0, $B1, $AE, $B3, $B2, $DB
+
 glyph   .byte ' ', $B3, $C4, $C0, $B3, $B3, $DA, $C3, $C4, $D9, $C4, $C1, $BF, $B4, $C2, $C5
 s_pen   .null 27, "[0;47;30m"
 s_trail .null 27, "[0;47;1;30m"
@@ -538,6 +744,8 @@ s_up    .null "/\"
 s_dn    .null "\/"
 s_knob  .null 27, "[0;37;41m", $DB, $DB, 27, "[0m"
 n_frame .null "ART/FRAME"
-s_need  .null 13, 10, "CNet-A-Sketch needs an ANSI terminal.", 13, 10
-s_needp .byte 13, $C3, $CE, $45, $54, $2D, $C1, $2D, $D3, $4B, $45, $54, $43, $48, $20, $4E, $45, $45, $44, $53, $20, $41, $4E, $20, $C1, $CE, $D3, $C9, $20, $54, $45, $52, $4D, $49, $4E, $41, $4C, $2E, 13, 0
+s_need  .null 13, 10, "CNet-A-Sketch needs an ANSI or PETSCII terminal.", 13, 10
 s_bye   .null 27, "[0m", 27, "[23;1H", 13, 10, "CNet-A-Sketch by Dotoran (PFile port)", 13, 10
+s_byep  .byte $05, $13          ; PETSCII: white, home, down to the last row, the sign-off (capitals: the letters are the same codes)
+        .fill 24, $11
+        .null "CNET-A-SKETCH BY DOTORAN (PFILE PORT)", 13

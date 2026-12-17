@@ -1,6 +1,6 @@
 # SKETCH (CNet-A-Sketch)
 
-An Etch-A-Sketch for the Ultimate64 BBS, ANSI callers only: arrow keys draw, `E` erases, `Q` leaves.
+An Etch-A-Sketch for the Ultimate64 BBS for ANSI and PETSCII callers: arrow keys draw, `E` erases, `Q` leaves.
 A PFile port of Dotoran's CNet-A-Sketch v0.50 for C-Net Amiga (the frame, `ART/FRAME.ANS`, is his art, with the
 save/load/play labels taken off). The save slots are not ported.
 
@@ -8,11 +8,22 @@ save/load/play labels taken off). The save slots are not ported.
 
 | Key | What it does |
 | --- | --- |
-| Arrow keys (`ESC [ A` to `D`, or `ESC O A` to `D`) | move the pen and draw a line behind it (up, down, left, right) |
+| Arrow keys (ANSI: `ESC [ A` to `D`, or `ESC O A` to `D`; PETSCII: the cursor keys, `$91 $11 $9D $1D`) | move the pen and draw a line behind it (up, down, left, right) |
 | `E` or `e` | erase the picture; the pen stays where it is and the next path starts there |
 | `Q` or `q` | leave the PFile (the sign-off is printed) |
 
-Other keys do nothing. A caller who is not on an ANSI terminal is told the PFile needs one, and it leaves at once.
+Other keys do nothing. A caller on a plain ASCII terminal is told the PFile needs ANSI or PETSCII, and it leaves at once.
+
+## PETSCII
+
+A PETSCII caller (40 or 80 columns) gets a smaller canvas, **35 x 17 cells** (the pen starts at row 8, column 17), inside
+`ART/FRAME.P40` (a red frame with the two knobs at the bottom; `art/mkframe_p40.py` writes it). The frame rows are 39
+characters and a carriage return, so the same file works on a 40 and an 80 column screen. The pen is yellow (a yellow block on
+an empty cell), the trail white, lines are the PETSCII graphics (corners, tees, cross); the knob of the last move lights as a
+white block with its arrow (`^` up, `>`, `V`, `<`). PETSCII has no cursor addressing, so every move starts with home and
+reaches each cell with cursor codes (the program tracks where the cursor is: `cr`, `cc`), and ends with the cursor on the pen.
+The terminal is asked at every event (`api_term`), so nothing about it is kept in the 256 byte state: the path model is the
+same (992 moves).
 
 ## Build
 
@@ -24,7 +35,7 @@ python3 sdk/pfbuild.py SKETCH.ASM SKETCH --title "CNet-A-Sketch"
 
 Or with 64tass directly: `64tass -b -C -B -I <Ultimate64BBS>/sdk -o SKETCH.PF SKETCH.ASM`.
 
-Install: `LOCAL/MODULES/PFILES/SKETCH/` gets `SKETCH.PF`, `PFILE.INF` and `ART/FRAME.ANS`, and the menu gets the line
+Install: `LOCAL/MODULES/PFILES/SKETCH/` gets `SKETCH.PF`, `PFILE.INF`, `ART/FRAME.ANS` and `ART/FRAME.P40`, and the menu gets the line
 `SK 1 pfile SKETCH`.
 
 ## How the picture is kept
@@ -54,7 +65,7 @@ and the SDK of the board repo: `$U64BBS_SDK`, or a sibling checkout `Ultimate64B
 python3 Games/EtchASketch/tests/sketchsim.py -v
 ```
 
-What is checked (22 tests):
+What is checked (32 tests, the last ten for PETSCII):
 
 - the header: the `PF` magic, ABI 1, both entry points, and a part under 4096 bytes;
 - a caller who is not on an ANSI terminal is sent away with no frame;
@@ -66,6 +77,7 @@ What is checked (22 tests):
 - a full path (992 moves) is not written over;
 - `E` clears all 248 history bytes, starts a new path at the pen, and the old lines are gone;
 - `Q` and `q` leave.
+- PETSCII: the start (pen at 8, 17, no ESC byte, output begins with home), the four cursor keys, the wrap on the 35 x 17 canvas, `Q`/`E` in the letter cases `$41 $C1 $61`, other bytes do nothing, the lines against the reference model, and a small PETSCII screen that is fed everything the PFile prints (cursor codes, colour, reverse): after 250 moves the picture, the pen, the cursor parked on the pen and the lit knob are the model's, and no event's output is over the 237 byte buffer.
 
 The tests found a bug, now fixed in `SKETCH.ASM`: the erase loop cleared the history with `bpl`, which stops once X
 reaches 128 (it only sees X below 128), so only two bytes were cleared. The old path's bits stayed, and a new move
@@ -79,5 +91,6 @@ by the build or the tests.
 | File | What it is |
 | --- | --- |
 | `SKETCH.ASM` | the PFile (6502, assembled for `$E000`) |
+| `art/FRAME.ANS`, `art/FRAME.P40`, `art/mkframe_p40.py` | the frames (the PETSCII one and the script that writes it) |
 | `tests/sketchsim.py` | the tests |
 | `u64bbs.inc` | an older copy of the SDK's include file (not used; see above) |
