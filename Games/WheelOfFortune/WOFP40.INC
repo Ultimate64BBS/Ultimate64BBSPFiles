@@ -3,7 +3,7 @@
 ;   8  the puzzle tiles, the category, the letters, the last spot of the wheel, the status lines and the prompt
 ;   9  the message box (rows 21-23): Y = 0 clear it and put the cursor on row 21, 1 on row 22, 2 on row 23 (column 1)
 ; The cursor is moved with home ($13), down ($11), carriage return ($0D) and right ($1D); the code tracks where it is
-; (PCR, PCC), so a row below costs a carriage return instead of a home and the downs. The board is all capitals in the mixed
+; (PCR, PCC), rows below are reached with home and downs (a carriage return would skip rows that a wrap linked on a Kernal screen). The board is all capitals in the mixed
 ; case character set ($0E: CCGMS ignores the switch to the upper case set $8E): the code keeps the plain codes $41..$5A and p_a sends them as $C1..$DA.
 PCR     = ST_T1                 ; the row the cursor is on (0..24)
 PCC     = ST_T2                 ; its column
@@ -107,25 +107,12 @@ p_goto  sta GR
 _g0     lda GR
         cmp PCR
         bcc _home
-        bne _down
+        bne _home
         lda GC                  ; the same row: to the right
         cmp PCC
         bcc _home
         sec
         sbc PCC
-        jmp _right
-_down   sec                     ; rows below: carriage returns, then the column from 0
-        sbc PCR
-        sta CNT
-_d1     lda #$0D
-        jsr p_a
-        dec CNT
-        bne _d1
-        lda GR
-        sta PCR
-        lda #0
-        sta PCC
-        lda GC
         jmp _right
 _home   lda #$13
         jsr p_a
@@ -771,20 +758,17 @@ p40_box lda #0
         lda ST_TT               ; (Y of the call)
         cmp #1
         beq _b1
-        ldx #0                  ; the three rows in one go: 120 blanks wrap from row 21 to the start of row 24
-        lda #120                ; (80 columns: 240 blanks from screen column 0, which a message that wrapped may have reached)
-        ldy ST_WIDE
-        beq _bw
-        ldx #236
-        lda #240
-_bw     pha
-        lda #21
+        lda #21                 ; the three rows one by one, 39 blanks each (a 40th would wrap, and a row that wraps is
+        sta ST_MV               ; linked on a real Kernal screen)
+_bl     lda ST_MV
+        ldx #0
         jsr p_goto
-        pla
+        lda #39
         jsr p_sp
-        lda #24
-        sta PCR
-        jsr p_pz
+        inc ST_MV
+        lda ST_MV
+        cmp #24
+        bcc _bl
         lda #21
         ldx #1
         jsr p_goto
