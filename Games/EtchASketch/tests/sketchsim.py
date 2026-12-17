@@ -155,7 +155,7 @@ class Sketch:
 
     def _term(self):
         self.mpu.a = self.term
-        self.mpu.x = 80
+        self.mpu.x = self.cols
         self._setc(False)
 
     def _str(self):
@@ -185,8 +185,9 @@ class Sketch:
         self._setc(False)
 
     # ---- the caller ----
-    def start(self, term=1):
+    def start(self, term=1, cols=80):
         self.term = term
+        self.cols = cols
         self.out = []
         return self.call(LABELS["pf_enter"])
 
@@ -498,21 +499,20 @@ class Quit(unittest.TestCase):
 
 
 # ---- PETSCII ----
-ROWS_P, COLS_P = 17, 35
-START_P = (8, 17)
-ROFF_P = COFF_P = 2
-KROW, KNL, KNR = 21, 3, 34
 PKEY = {N: 0x91, E: 0x1D, S: 0x11, W: 0x9D}     # cursor up, right, down, left
-GLYPH_P = bytes([0x20, 0xDD, 0xC0, 0xAD, 0xDD, 0xDD, 0xB0, 0xAB, 0xC0, 0xBD, 0xC0, 0xB1, 0xAE, 0xB3, 0xB2, 0xDB])
+GLYPH_P = bytes([0x20, 0xDD, 0xC0, 0xAD, 0xDD, 0xDD, 0xB0, 0xAB, 0xC0, 0xBD, 0xC0, 0xB1, 0xAE, 0xB3, 0xB2, 0x7B])
 WHITE, YELLOW, RVS_ON, RVS_OFF = 0x05, 0x9E, 0x12, 0x92
 OUT_MAX = 237                   # the output buffer of one event (SKETCH.ASM: v_pet is at PF_SCRATCH+237)
+HALF = [(0xA1, False), (0xA2, True), (0xA1, True), (0xA2, False)]     # the wheel's halves: left, top (reverse lower), right (reverse left), bottom
 
 
 class PetScreen:
-    """A small 40 column PETSCII screen: home, cursor codes, reverse, colour; a cell is (code, colour, reverse)."""
+    """A small PETSCII screen (40 or 80 columns): home, cursor codes, reverse, colour; a cell is (code, colour, reverse)."""
 
-    def __init__(self):
-        self.g = [[(0x20, WHITE, False)] * 40 for _ in range(25)]
+    def __init__(self, width=40, roff=2, coff=2):
+        self.w = width
+        self.roff, self.coff = roff, coff
+        self.g = [[(0x20, WHITE, False)] * width for _ in range(25)]
         self.r = self.c = 0
         self.col = WHITE
         self.rvs = False
@@ -527,7 +527,7 @@ class PetScreen:
                 self.r = max(0, self.r - 1)
             elif b == 0x1D:
                 self.c += 1
-                assert self.c < 40, "the cursor ran off the right edge"
+                assert self.c < self.w, "the cursor ran off the right edge"
             elif b == 0x9D:
                 self.c = max(0, self.c - 1)
             elif b == RVS_ON:
@@ -541,67 +541,98 @@ class PetScreen:
             elif b >= 0x20:
                 self.g[self.r][self.c] = (b, self.col, self.rvs)
                 self.c += 1
-                assert self.c <= 39, "a character past the right edge"
+                assert self.c <= self.w - 1, "a character past the right edge"
 
     def cell(self, r, c):
-        return self.g[r + ROFF_P][c + COFF_P]
-
-
-def pet_fresh():
-    s = Sketch()
-    s.start(term=2)
-    return s
+        return self.g[r + self.roff][c + self.coff]
 
 
 def pkey(s, d):
     return s.key(PKEY[d])
 
 
-class Petscii(unittest.TestCase):
+class PetCases:
+    """the PETSCII tests; run for 40 and for 80 columns (the subclasses give the numbers)"""
+    TCOLS = 40
+    ROWS = COLS = 0
+    START = (0, 0)
+    KNL, KNR, KROW = 3, 34, 21
+    ROFF = COFF = 2
+
+    def fresh(self):
+        s = Sketch()
+        s.start(term=2, cols=self.TCOLS)
+        return s
+
+    def stp(self, p, d):
+        return step(p, d, self.ROWS, self.COLS)
+
     def test_start_places_the_pen_and_shows_the_frame(self):
         s = Sketch()
-        self.assertEqual(s.start(term=2), STAY)
-        self.assertEqual(s.pos(), START_P)
-        self.assertEqual((s.byte(S_SR), s.byte(S_SC)), START_P)
+        self.assertEqual(s.start(term=2, cols=self.TCOLS), STAY)
+        self.assertEqual(s.pos(), self.START)
+        self.assertEqual((s.byte(S_SR), s.byte(S_SC)), self.START)
         self.assertEqual(s.shown, [b"ART/FRAME"])
         self.assertEqual(s.modes[-1], 1)
-        self.assertNotIn(ESC, b"".join(s.out), "no ANSI escape for a PETSCII caller")
         out = b"".join(s.out)
+        self.assertNotIn(ESC, out, "no ANSI escape for a PETSCII caller")
         self.assertIn(b"ARROWS DRAW", out, "the instructions are printed under the frame")
         self.assertEqual(out[out.index(b"ARROWS DRAW") + 30:][:1], b"\x13", "the pen starts from home: the cursor is anywhere after the frame")
 
+    def test_the_instructions_are_in_the_middle_of_the_last_row(self):
+        scr = PetScreen(self.TCOLS)
+        s = self.fresh()
+        scr.feed(b"".join(s.out))
+        row = bytes(c[0] for c in scr.g[24]).rstrip(b" ")
+        text = b"ARROWS DRAW   E ERASE   Q QUIT"
+        self.assertEqual(row.strip(b" "), text)
+        left = len(row) - len(text)
+        width = 79 if self.TCOLS == 80 else 39
+        self.assertLessEqual(abs(left - (width - len(text)) // 2), 1, "centred on the frame (%d columns)" % width)
+
+    def test_the_sign_off_is_in_the_middle_of_the_last_row(self):
+        scr = PetScreen(self.TCOLS)
+        s = self.fresh()
+        s.key(0x51)
+        scr.feed(b"".join(s.out))
+        row = bytes(c[0] for c in scr.g[24]).rstrip(b" ")
+        text = b"CNET-A-SKETCH BY DOTORAN (PFILE PORT)"
+        self.assertEqual(row.strip(b" "), text)
+        width = 79 if self.TCOLS == 80 else 39
+        self.assertLessEqual(abs((len(row) - len(text)) - (width - len(text)) // 2), 1)
+
     def test_each_cursor_key_moves_the_pen_and_records_the_direction(self):
         for d in (N, E, S, W):
-            s = pet_fresh()
+            s = self.fresh()
             pkey(s, d)
-            self.assertEqual(s.pos(), step(START_P, d, ROWS_P, COLS_P), "key %d" % d)
+            self.assertEqual(s.pos(), self.stp(self.START, d), "key %d" % d)
             self.assertEqual(s.count(), 1)
             self.assertEqual(move_of(s.hist(), 0), d)
 
-    def test_the_pen_wraps_at_every_edge_of_the_small_canvas(self):
-        s = pet_fresh()
+    def test_the_pen_wraps_at_every_edge_of_the_canvas(self):
+        s = self.fresh()
         s.setb(S_ROW, 0)
         s.setb(S_COL, 20)
         pkey(s, N)
-        self.assertEqual(s.pos(), (ROWS_P - 1, 20))
+        self.assertEqual(s.pos(), (self.ROWS - 1, 20))
         pkey(s, S)
         self.assertEqual(s.pos(), (0, 20))
-        s.setb(S_COL, COLS_P - 1)
+        s.setb(S_COL, self.COLS - 1)
         pkey(s, E)
         self.assertEqual(s.pos(), (0, 0))
         pkey(s, W)
-        self.assertEqual(s.pos(), (0, COLS_P - 1))
+        self.assertEqual(s.pos(), (0, self.COLS - 1))
 
     def test_other_bytes_do_nothing(self):
-        s = pet_fresh()
+        s = self.fresh()
         for b in (ESC, ord("["), ord("A"), ord("B"), 0x41, 0xC1, 0x20, 0x0D, 0x14):
             s.key(b)
-        self.assertEqual(s.pos(), START_P)
+        self.assertEqual(s.pos(), self.START)
         self.assertEqual(s.count(), 0)
 
     def test_q_in_every_case_leaves_with_the_petscii_sign_off(self):
         for b in (0x51, 0xD1, 0x71):
-            s = pet_fresh()
+            s = self.fresh()
             self.assertEqual(s.key(b), LEAVE, hex(b))
             out = b"".join(s.out)
             self.assertIn(b"DOTORAN", out)
@@ -609,7 +640,7 @@ class Petscii(unittest.TestCase):
 
     def test_e_in_every_case_erases(self):
         for b in (0x45, 0xC5, 0x65):
-            s = pet_fresh()
+            s = self.fresh()
             pkey(s, E)
             pkey(s, S)
             self.assertEqual(s.count(), 2)
@@ -620,20 +651,19 @@ class Petscii(unittest.TestCase):
     def test_the_lines_of_every_cell_match_the_reference_model(self):
         rng = random.Random(11)
         moves = [rng.randrange(4) for _ in range(300)]
-        s = pet_fresh()
+        s = self.fresh()
         for d in moves:
             pkey(s, d)
-        lines, end = reference(START_P, moves, ROWS_P, COLS_P)
+        lines, end = reference(self.START, moves, self.ROWS, self.COLS)
         self.assertEqual(s.pos(), end)
-        for cell in list(lines) + [(rng.randrange(ROWS_P), rng.randrange(COLS_P)) for _ in range(40)]:
+        for cell in list(lines) + [(rng.randrange(self.ROWS), rng.randrange(self.COLS)) for _ in range(40)]:
             self.assertEqual(s.mask(*cell), lines.get(cell, 0), "cell %r" % (cell,))
 
     def test_the_screen_shows_the_picture_and_the_cursor_ends_on_the_pen(self):
         """a PETSCII screen is fed everything the PFile prints (cursor codes, colours, reverse): the picture on it is the model's"""
         rng = random.Random(5)
-        scr = PetScreen()
-        s = Sketch()
-        s.start(term=2)
+        scr = PetScreen(self.TCOLS)
+        s = self.fresh()
         scr.feed(b"".join(s.out))
         moves = []
         longest = 0
@@ -644,11 +674,11 @@ class Petscii(unittest.TestCase):
             data = b"".join(s.out)
             longest = max(longest, len(data))
             scr.feed(data)
-        lines, end = reference(START_P, moves, ROWS_P, COLS_P)
+        lines, end = reference(self.START, moves, self.ROWS, self.COLS)
         self.assertLessEqual(longest, OUT_MAX, "an event must fit the output buffer")
-        self.assertEqual((scr.r, scr.c), (end[0] + ROFF_P, end[1] + COFF_P), "the cursor is parked on the pen")
-        for r in range(ROWS_P):
-            for c in range(COLS_P):
+        self.assertEqual((scr.r, scr.c), (end[0] + self.ROFF, end[1] + self.COFF), "the cursor is parked on the pen")
+        for r in range(self.ROWS):
+            for c in range(self.COLS):
                 m = lines.get((r, c), 0)
                 code, col, rvs = scr.cell(r, c)
                 if (r, c) == end:
@@ -664,17 +694,15 @@ class Petscii(unittest.TestCase):
 
     def test_the_wheels_turn_a_quarter_for_each_move_of_their_knob(self):
         """left knob: E +1, W -1; right knob: S +1, N -1 (mod 4); the cells show half blocks H(k) and H(k+2)"""
-        HALF = [(0xA1, False), (0xA2, True), (0xA1, True), (0xA2, False)]     # left, top (reverse lower), right (reverse left), bottom
-        scr = PetScreen()
-        s = Sketch()
-        s.start(term=2)
+        scr = PetScreen(self.TCOLS)
+        s = self.fresh()
         scr.feed(b"".join(s.out))
         ang = [0, 0]
 
         def check(what):
-            for kc, a in ((KNL, ang[0]), (KNR, ang[1])):
+            for kc, a in ((self.KNL, ang[0]), (self.KNR, ang[1])):
                 for i, k in enumerate((a, (a + 2) % 4)):
-                    code, col, rvs = scr.g[KROW][kc + i]
+                    code, col, rvs = scr.g[self.KROW][kc + i]
                     self.assertEqual((code, rvs), HALF[k], "%s: knob at %d, cell %d" % (what, kc, i))
                     self.assertEqual(col, WHITE)
         check("at the start")
@@ -694,22 +722,45 @@ class Petscii(unittest.TestCase):
         ang[:] = [0, 0]
         check("after an erase the wheels are back at 0")
 
-    def test_a_move_at_the_far_corner_still_fits_the_buffer(self):
-        scr = PetScreen()
-        s = Sketch()
-        s.start(term=2)
-        scr.feed(b"".join(s.out))
-        s.setb(S_ROW, 0)
-        s.setb(S_COL, 0)
-        s.setb(S_SR, 0)
-        s.setb(S_SC, 0)
-        pkey(s, E)                                          # E lights the left knob
-        pkey(s, N)                                          # N lights the right one: the biggest jump
-        pkey(s, E)
-        data = b"".join(s.out)
-        scr.feed(data)
-        self.assertLessEqual(len(data), OUT_MAX)
+    def test_the_longest_moves_still_fit_the_buffer(self):
+        """a wrap from one edge to the other with the pen at the far corner: the trail and the pen are at the two ends"""
+        for row, col, d in ((0, self.COLS - 1, N), (0, self.COLS - 1, E), (self.ROWS - 1, 0, S), (self.ROWS - 1, 0, W), (0, 0, N), (0, 0, W)):
+            scr = PetScreen(self.TCOLS)
+            s = self.fresh()
+            scr.feed(b"".join(s.out))
+            s.setb(S_ROW, row)
+            s.setb(S_COL, col)
+            s.setb(S_SR, row)
+            s.setb(S_SC, col)
+            for k in range(2):
+                pkey(s, d)
+                data = b"".join(s.out)
+                scr.feed(data)
+                self.assertLessEqual(len(data), OUT_MAX, "from %r going %d" % ((row, col), d))
+            self.assertEqual((scr.r, scr.c), (s.pos()[0] + self.ROFF, s.pos()[1] + self.COFF))
 
+
+class Petscii40(PetCases, unittest.TestCase):
+    TCOLS = 40
+    ROWS, COLS = 17, 35
+    START = (8, 17)
+    KNL, KNR = 3, 34
+
+
+class Petscii80(PetCases, unittest.TestCase):
+    TCOLS = 80                  # (the board's ncols may be any value from 60 up: see the test below)
+    ROWS, COLS = 18, 75
+    START = (9, 37)
+    KNL, KNR = 3, 74
+
+
+class PetsciiWidth(unittest.TestCase):
+    def test_sixty_columns_or_more_is_the_80_column_layout(self):
+        """the board's api_show shows .P80 from 60 columns up, so the PFile must draw the 80 column canvas for the same callers"""
+        for cols, mode80 in ((40, False), (59, False), (60, True), (64, True), (79, True), (80, True)):
+            s = Sketch()
+            s.start(term=2, cols=cols)
+            self.assertEqual(s.pos(), (9, 37) if mode80 else (8, 17), "%d columns" % cols)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

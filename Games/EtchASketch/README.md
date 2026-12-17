@@ -16,14 +16,21 @@ Other keys do nothing. A caller on a plain ASCII terminal is told the PFile need
 
 ## PETSCII
 
-A PETSCII caller (40 or 80 columns) gets a smaller canvas, **35 x 17 cells** (the pen starts at row 8, column 17), inside
-`ART/FRAME.P40` (a red frame with the two knobs at the bottom; `art/mkframe_p40.py` writes it). The frame rows are 39
-characters and a carriage return, so the same file works on a 40 and an 80 column screen. The pen is yellow (a yellow block on
-an empty cell), the trail white, lines are the PETSCII graphics (corners, tees, cross); the knob of the last move lights as a
-two cells with a half block that turns (below). PETSCII has no cursor addressing, so every move starts with home and
-reaches each cell with cursor codes (the program tracks where the cursor is: `cr`, `cc`), and ends with the cursor on the pen.
-The terminal is asked at every event (`api_term`), so nothing about it is kept in the 256 byte state: the path model is the
-same (992 moves).
+`api_term` tells the PFile the width of a PETSCII caller's screen, and it picks the size (`v_pet`: 0 ANSI, 1 PETSCII 40, 2 PETSCII 80):
+
+| Caller | Canvas | Pen starts | Frame |
+| --- | --- | --- | --- |
+| ANSI | 73 x 18 | row 8, column 35 | `ART/FRAME.ANS` |
+| PETSCII, 40 columns | 35 x 17 | row 8, column 17 | `ART/FRAME.P40` |
+| PETSCII, 80 columns (a C128, SyncTERM's C128 mode) | 75 x 18 | row 9, column 37 | `ART/FRAME.P80` |
+
+`art/mkframe_p40.py` writes both PETSCII frames (red frame, title centred, the two wheels at the bottom). Every frame row is 39 or
+79 characters and a carriage return, so it does not matter whether the screen wraps at exactly its width. The instructions under
+the frame and the sign-off are centred on the frame with cursor-right codes. The pen is yellow (a yellow block on an empty cell),
+the trail white, lines are the PETSCII graphics (corners, tees, cross). PETSCII has no cursor addressing, so every move starts
+with home and reaches each cell with cursor codes (the program tracks where the cursor is: `cr`, `cc`), and ends with the
+cursor on the pen. The terminal is asked at every event, so nothing about it is kept in the 256 byte state: the path model is
+the same (992 moves).
 
 ## Build
 
@@ -35,7 +42,7 @@ python3 sdk/pfbuild.py SKETCH.ASM SKETCH --title "CNet-A-Sketch"
 
 Or with 64tass directly: `64tass -b -C -B -I <Ultimate64BBS>/sdk -o SKETCH.PF SKETCH.ASM`.
 
-Install: `LOCAL/MODULES/PFILES/SKETCH/` gets `SKETCH.PF`, `PFILE.INF`, `ART/FRAME.ANS` and `ART/FRAME.P40`, and the menu gets the line
+Install: `LOCAL/MODULES/PFILES/SKETCH/` gets `SKETCH.PF`, `PFILE.INF`, `ART/FRAME.ANS`, `ART/FRAME.P40` and `ART/FRAME.P80`, and the menu gets the line
 `SK 1 pfile SKETCH`.
 
 ## The wheels
@@ -73,7 +80,7 @@ and the SDK of the board repo: `$U64BBS_SDK`, or a sibling checkout `Ultimate64B
 python3 Games/EtchASketch/tests/sketchsim.py -v
 ```
 
-What is checked (34 tests, the last eleven for PETSCII and the wheels):
+What is checked (48 tests, the PETSCII ones twice: 40 and 80 columns):
 
 - the header: the `PF` magic, ABI 1, both entry points, and a part under 4096 bytes;
 - a caller who is not on an ANSI terminal is sent away with no frame;
@@ -99,6 +106,6 @@ by the build or the tests.
 | File | What it is |
 | --- | --- |
 | `SKETCH.ASM` | the PFile (6502, assembled for `$E000`) |
-| `art/FRAME.ANS`, `art/FRAME.P40`, `art/mkframe_p40.py` | the frames (the PETSCII one and the script that writes it) |
+| `art/FRAME.ANS`, `art/FRAME.P40`, `art/FRAME.P80`, `art/mkframe_p40.py` | the frames (the PETSCII ones and the script that writes them) |
 | `tests/sketchsim.py` | the tests |
 | `u64bbs.inc` | an older copy of the SDK's include file (not used; see above) |

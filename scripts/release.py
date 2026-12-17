@@ -11,7 +11,7 @@ $U64BBS_SDK, or else in the sibling folder Ultimate64BBS/sdk. Output, in release
                             MINES/PFILE.INF       title, ABI, size and CRC-32
                             MINES/README.md       what the game is, how to play, the design
                             LICENSE
-  SKETCH-<version>.zip    the same for CNet-A-Sketch (SKETCH/, with ART/FRAME.ANS and FRAME.P40)
+  SKETCH-<version>.zip    the same for CNet-A-Sketch (SKETCH/, with ART/FRAME.ANS, FRAME.P40 and FRAME.P80)
   WOF-<version>.zip       Wheel of Fortune (WOF/): the main part WOF.PF, the parts WOF1.PF .. WOF7.PF, the screens,
                           the player's notes and WOF.CFG. The puzzle shards are not in the zip: they come from the
                           original's PuzData (puzconv.py) and are not in the repo.
@@ -62,7 +62,8 @@ PFILES = [
     {"name": "SKETCH", "source": os.path.join("Games", "EtchASketch", "SKETCH.ASM"), "title": "CNet-A-Sketch",
      "docs": [os.path.join("Games", "EtchASketch", "README.md")],
      "extra": [(os.path.join("Games", "EtchASketch", "art", "FRAME.ANS"), "SKETCH/ART/FRAME.ANS"),
-               (os.path.join("Games", "EtchASketch", "art", "FRAME.P40"), "SKETCH/ART/FRAME.P40")]},
+               (os.path.join("Games", "EtchASketch", "art", "FRAME.P40"), "SKETCH/ART/FRAME.P40"),
+               (os.path.join("Games", "EtchASketch", "art", "FRAME.P80"), "SKETCH/ART/FRAME.P80")]},
     {"name": "WOF", "source": os.path.join("Games", "WheelOfFortune", "WOF.ASM"), "title": "Wheel of Fortune",
      "docs": [os.path.join("Games", "WheelOfFortune", "README.md")],
      "parts": [{"name": "WOF%d" % n, "source": os.path.join("Games", "WheelOfFortune", "WOF%d.ASM" % n)}

@@ -7,7 +7,7 @@
 ; After the last move the pen goes on drawing, but crossings of the new moves are no longer merged.
 ; PETSCII callers (40 or 80 columns) get a smaller canvas (35 x 17, ART/FRAME.P40), the cursor keys arrive as single bytes,
 ; and the cursor is moved with home / up / down / left / right codes (the code tracks where it is: cr, cc), as WOF does.
-; The terminal is asked again at every event (api_term) and kept in v_pet for the length of the event.
+; The terminal is asked again at every event (api_term, term_mode) and kept in v_pet for the length of the event: 0 ANSI, 1 PETSCII 40 columns, 2 PETSCII 80.
         .enc "none"
         .include "u64bbs.inc"
         * = $E000
@@ -15,13 +15,8 @@
 
 ROWS    = 18                    ; the ANSI canvas (the PETSCII one is in rows_t and cols_t)
 COLS    = 73
-ROWS_P  = 17
-COLS_P  = 35
-ROFF_P  = 2                     ; PETSCII: the canvas starts on screen row 2, column 2
-COFF_P  = 2
-KROW    = 21                    ; PETSCII: the knobs' row, left knob at column 3, right knob at column 34
-KNL     = 3
-KNR     = 34
+; PETSCII: 40 columns (mode 1): a 35 x 17 canvas; 80 columns (mode 2, a C128 or an 80 column PETSCII terminal): 75 x 18.
+; In both the canvas starts on screen row 2, column 2, and the knobs are on row 21 (see the tables roff_t ... knr_t).
 S_ROW   = PF_STATE              ; the pen, 0 based
 S_COL   = PF_STATE+1
 S_ESC   = PF_STATE+2            ; 0, 1 after ESC, 2 after ESC [
@@ -34,7 +29,7 @@ MAXMV   = 992
 
 bo      = $FB                   ; output index into PF_SCRATCH
 sp      = $FC                   ; string pointer
-v_pet   = PF_SCRATCH+237        ; 0 ANSI, 1 PETSCII (set at the start of every event)
+v_pet   = PF_SCRATCH+237        ; 0 ANSI, 1 PETSCII 40 columns, 2 PETSCII 80 columns (set at the start of every event)
 cr      = PF_SCRATCH+238        ; PETSCII: the screen row and column the cursor is on while the output is built
 cc      = PF_SCRATCH+239
 v_dir   = PF_SCRATCH+240
@@ -55,21 +50,15 @@ p_r     = PF_SCRATCH+254        ; where the pen goes (mask_at uses n_r, n_c)
 p_c     = PF_SCRATCH+255
 
 pf_enter:
-        jsr api_term
-        ldx #0
-        cmp #1
-        beq _ok
-        inx
-        cmp #2
-        beq _ok
+        jsr term_mode
+        bcc _ok
         lda #<s_need
         ldy #>s_need
         jsr api_print
         lda #PF_LEAVE
         clc
         rts
-_ok     stx v_pet
-        lda start_r,x
+_ok     lda start_r,x
         sta S_ROW
         sta S_SR
         lda start_c,x
@@ -91,14 +80,9 @@ _ok     stx v_pet
 
 pf_input:
         pha
-        jsr api_term
-        ldx #0
-        cmp #2
-        bne _t0
-        inx
-_t0     stx v_pet
+        jsr term_mode
         pla
-        cpx #0
+        ldx v_pet
         bne _petkey
         ldx S_ESC
         bne _inesc
@@ -165,6 +149,10 @@ _quit   lda #<s_bye
         beq _qp
         lda #<s_byep
         ldy #>s_byep
+        cpx #2
+        bcc _qp
+        lda #<s_byeq
+        ldy #>s_byeq
 _qp     jsr api_print
         lda #PF_LEAVE
         clc
@@ -191,12 +179,36 @@ _pm     txa
         clc
         rts
 
+; term_mode: v_pet and X = 0 ANSI, 1 PETSCII 40 columns, 2 PETSCII 80; C=1 when the terminal is neither
+term_mode:
+        jsr api_term
+        cmp #1
+        beq _ansi
+        cmp #2
+        bne _no
+        lda #1
+        cpx #60                 ; (the board treats 60 columns or more as 80: api_show picks .P80 by the same test)
+        bcc _s
+        lda #2
+        bne _s
+_ansi   lda #0
+_s      sta v_pet
+        tax
+        clc
+        rts
+_no     sec
+        rts
 d_of    .byte 0, 2, 1, 3        ; for A B C D
 pet_keys .byte $91, $1D, $11, $9D
-rows_t  .byte ROWS, ROWS_P
-cols_t  .byte COLS, COLS_P
-start_r .byte 8, 8
-start_c .byte 35, 17
+rows_t  .byte ROWS, 17, 18      ; the canvas: ANSI, PETSCII 40, PETSCII 80
+cols_t  .byte COLS, 35, 75
+start_r .byte 8, 8, 9           ; where the pen starts
+start_c .byte 35, 17, 37
+roff_t  .byte 0, 2, 2           ; PETSCII: the screen row and column of the canvas's first cell
+coff_t  .byte 0, 2, 2
+krow_t  .byte 0, 21, 21         ; PETSCII: the wheels' row and columns
+knl_t   .byte 0, 3, 3
+knr_t   .byte 0, 34, 74
 
 clr_hist:                       ; all 248 history bytes (bpl would stop at 246: it only sees X < 128)
         ldx #247
@@ -223,6 +235,10 @@ _c      lda n_frame,x
         beq _h
         lda #<s_hintp
         ldy #>s_hintp
+        cpx #2
+        bcc _h
+        lda #<s_hintq
+        ldy #>s_hintq
 _h      jsr api_print
         jmp knobs_all           ; (both wheels, at the angles they are at)
 
@@ -506,13 +522,16 @@ _o      pla
 put_goto:                       ; ESC [ line ; col H for the cell (t_r, t_c)
         lda v_pet
         beq _a
-        lda t_c                 ; PETSCII: the cursor codes that lead there
-        clc
-        adc #COFF_P
-        tax
+        ldx v_pet               ; PETSCII: the cursor codes that lead there
         lda t_r
         clc
-        adc #ROFF_P
+        adc roff_t,x
+        pha
+        lda t_c
+        clc
+        adc coff_t,x
+        tax
+        pla
         jmp goto_rc
 _a
         lda #27
@@ -604,12 +623,13 @@ _go     jsr b_z
         tax
         lda hb,x
         jmp b_byte
-_p      cpx #0
+_p      ldy v_pet
+        cpx #0
         bne _pr
-        ldx #KNL
+        ldx knl_t,y
         bne _pg
-_pr     ldx #KNR
-_pg     lda #KROW
+_pr     ldx knr_t,y
+_pg     lda krow_t,y
         jsr goto_rc
         lda #$05
         jsr b_byte
@@ -730,7 +750,7 @@ _o      jsr b_byte
         inc cc
         rts
 ; PETSCII line graphics by the sides of a cell (1 N, 2 E, 4 S, 8 W): space, | - corners, tees, cross
-glyph_p .byte ' ', $DD, $C0, $AD, $DD, $DD, $B0, $AB, $C0, $BD, $C0, $B1, $AE, $B3, $B2, $DB
+glyph_p .byte ' ', $DD, $C0, $AD, $DD, $DD, $B0, $AB, $C0, $BD, $C0, $B1, $AE, $B3, $B2, $7B
 
 glyph   .byte ' ', $B3, $C4, $C0, $B3, $B3, $DA, $C3, $C4, $D9, $C4, $C1, $BF, $B4, $C2, $C5
 s_pen   .null 27, "[0;47;30m"
@@ -739,11 +759,22 @@ s_lk    .null 27, "[21;4H", 27, "[0;47;30m"
 s_rk    .null 27, "[21;75H", 27, "[0;47;30m"
 n_frame .null "ART/FRAME"
 s_need  .null 13, 10, "CNet-A-Sketch needs an ANSI or PETSCII terminal.", 13, 10
-s_bye   .null 27, "[0m", 27, "[23;1H", 13, 10, "CNet-A-Sketch by Dotoran (PFile port)", 13, 10
-s_byep  .byte $05, $13          ; PETSCII: white, home, down to the last row, the sign-off (capitals: the letters are the same codes)
+s_bye   .null 27, "[0m", 27, "[23;22H", "CNet-A-Sketch by Dotoran (PFile port)", 13, 10
+s_hint  .null 27, "[23;19H", 27, "[0;37mArrow keys draw   -   E erases   -   Q quits"
+; PETSCII: light grey (or white), home, down to the last row (no carriage return: it would scroll), right to the middle
+s_hintp .byte $9B, $13
         .fill 24, $11
-        .null "CNET-A-SKETCH BY DOTORAN (PFILE PORT)", 13
-s_hint  .null 27, "[23;18H", 27, "[0;37mArrow keys draw   -   E erases   -   Q quits"
-s_hintp .byte $9B, $13          ; PETSCII: light grey, home, down to the last row (no carriage return: it would scroll)
-        .fill 24, $11
+        .fill 4, $1D
         .null "ARROWS DRAW   E ERASE   Q QUIT"
+s_hintq .byte $9B, $13
+        .fill 24, $11
+        .fill 24, $1D
+        .null "ARROWS DRAW   E ERASE   Q QUIT"
+s_byep  .byte $05, $13          ; the sign-off: white, home, down to the last row, to the middle (capitals: the letters are the same codes)
+        .fill 24, $11
+        .fill 1, $1D
+        .null "CNET-A-SKETCH BY DOTORAN (PFILE PORT)", 13
+s_byeq  .byte $05, $13
+        .fill 24, $11
+        .fill 21, $1D
+        .null "CNET-A-SKETCH BY DOTORAN (PFILE PORT)", 13
