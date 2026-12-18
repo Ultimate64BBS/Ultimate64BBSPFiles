@@ -39,11 +39,25 @@ def from_midi(path, speed=1):
         out += NAMES[n % 12] + str(48 // dur); pos = max(a + dur * q, b)
     return out
 
+def wheel(first=3, last=22, grow=1.2, pitch="O4C"):
+    """the wheel's clicker: a short tick every `gap` units (1/48 s at T240), the gap growing from `first` to `last`: fast, then slower"""
+    out = "MBT240L48MS"; g = float(first); total = 0
+    while g <= last:
+        k = max(2, round(g)); out += pitch + "48"; total += k
+        rest = k - 1
+        for v in (24, 16, 12, 8, 6, 4, 3, 2, 1):
+            while rest >= v: out += "P%d" % (48 // v); rest -= v
+        g *= grow
+    return out, total / 48.0
+
+
 S = {
     # 1: the owner's own transcription (solve.mid, 2026-12-18): G A A# A A# C, D, G
     1: from_midi("D:/WOF-MIDI/solve.mid", 2),   # twice as fast as the MIDI (owner, 2026-12-18)
     # 2: Bankrupt, an invented placeholder (G3, F#3, F3, then a long E3 (owner)), not from a recording
     2: "MBT120L48O2G8F#8F8E3",
+    # 3: the wheel spinning: clicks that start fast and slow down (a draft)
+    3: wheel()[0],
 }
 for n, s in S.items():
     open("out/S%d.M" % n, "wb").write(b"\x1b[|" + s.encode() + b"\x0e")
