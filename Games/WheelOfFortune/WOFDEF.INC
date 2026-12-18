@@ -123,3 +123,4 @@ ST_ANY     = ST+246        ; 1: the caller was the last player (the status page 
 ST_REV     = ST+252        ; the letter whose tiles are about to be revealed one by one (0 none)
 ST_FW      = ST+248        ; the width of the last player field (status page)
 ST_PRZ     = ST_BT             ; what the bonus round won (16 bit, with the smart bonus; the timer is over by then)
+ST_TH    = ST+62                ; the menu theme: 0 off, else the chunk of THEME.MUS to send next (WOF1 th_step; byte 62 is past the longest input line)

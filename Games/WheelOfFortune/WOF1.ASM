@@ -14,8 +14,11 @@ pf_enter
         cmp #3
         beq animate
         cmp #4
-        bne _f9
+        bne _f5
         jmp bouncer
+_f5     cmp #5
+        bne _f9
+        jmp th_timer
 _f9     clc
         lda #0
         rts
@@ -53,7 +56,7 @@ _m2     iny
         pla
         sta ST_T2
         jmp _m1
-_m9
+_m9     jsr th_start            ; the menu theme (ANSI music callers only)
 _f2x    clc
         lda #0
         rts
@@ -1058,3 +1061,67 @@ bo_fn   .text "BOUNCE0.TXT", 0
 bo_cl   .byte $93, $0E, 0
 
         .include "WOFMENU.INC"
+
+; ---- the menu theme. SyncTERM cannot stop a song once it is sent, so the theme is THEME1.MUS .. THEME8.MUS (mkmusic.py, from the owner's MIDI), chunks of about two
+; seconds: <timer events to wait> ESC [ | MB ... ^N. th_start sends the first and asks for a timer (api_after, THEME_TICK jiffies: a caller's keys wait for the timer, so it is short);
+; the main part passes each timer event here (function 5), counts down, and sends the next chunk until the menu is left (ST_KEYS <> 5), a command clears ST_TH
+; (the main part) or the next file is missing. ST_TH: low nibble = the chunk to send next (1..), high nibble = timer events left before it.
+THEME_TICK = 10
+th_start
+        lda ST_TH
+        bne th_rts              ; already running (the menu was drawn again): let it go on
+        lda #1
+        sta ST_TH
+        bne th_step
+th_timer                        ; (the main part calls it only while ST_TH <> 0)
+        ldx ST_KEYS
+        cpx #5
+        bne th_off              ; the caller left the menu (the quit question, a page): no more
+        lda ST_TH
+        sec
+        sbc #$10
+        bcc th_step             ; no events left: the next chunk
+        sta ST_TH
+        lda #THEME_TICK
+        jmp api_after
+th_step jsr api_caps
+        beq th_off
+        ldx #10
+_tp1    lda s_theme,x
+        sta PF_SCRATCH,x
+        dex
+        bpl _tp1
+        lda ST_TH
+        and #15
+        ora #'0'
+        sta PF_SCRATCH+5        ; THEME<n>.MUS
+        jsr api_read_own
+        bcs th_off              ; no such file: the song is over
+        sta PTR
+        sty PTR+1
+        lda ST_TH
+        and #15
+        tax
+        inx
+        ldy #0
+        lda (PTR),y             ; the events to wait for the next chunk
+        asl
+        asl
+        asl
+        asl
+        stx ST_TH
+        ora ST_TH
+        sta ST_TH
+        lda PTR
+        clc
+        adc #1
+        ldy PTR+1
+        bcc _tg2
+        iny
+_tg2    jsr api_print
+        lda #THEME_TICK
+        jmp api_after
+th_off  lda #0
+        sta ST_TH
+th_rts  rts
+s_theme .null "THEME0.MUS"

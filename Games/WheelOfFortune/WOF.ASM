@@ -172,7 +172,7 @@ show_menu
         jsr api_part            ; part 4, function 0: the last player and the prompt
         lda #5
         sta ST_KEYS
-        lda #1
+        lda #2                  ; single keys that do not wait for a timer (the menu theme runs on timers)
         jsr api_mode
         clc
         lda #PF_STAY
@@ -190,6 +190,7 @@ menu_key
         bcs _mkb
         lda #0
         sta ST_KEYS
+        sta ST_TH               ; the theme stops sending
         jsr api_mode
         jmp start_game
 _mkb    lda #4                  ; part 4, function 6: "another caller is playing", then the prompt again
@@ -215,6 +216,10 @@ _mk2    tay
         jsr api_part
         cmp #2
         beq show_menu
+        cmp #3                  ; 3: not a menu key, the theme plays on
+        beq _mkx
+        ldx #0
+        stx ST_TH               ; a valid command: no more of the theme is sent
         cmp #1
         bne _mkx
         lda #7                  ; the instructions: a key for each page
@@ -378,7 +383,7 @@ _nt1x   ldy #0
         bne _nt2
         jmp spin_done           ; they stopped and blinked: the result of the spin
 _nt1    lda ST_REV              ; (a step only while a reveal is running)
-        beq _nt2
+        beq _nt3
         lda ST_BRD
         cmp #2
         beq _nt1r
@@ -392,6 +397,13 @@ _nt1y   ldy #0
 _nt2     clc
         lda #PF_STAY
         rts
+_nt3    lda ST_TH               ; the menu theme: the next chunk (WOF1 function 5)
+        beq _nt2
+        lda #1
+        ldx #5
+        ldy #0
+        jsr api_part
+        jmp _nt2
 _nt     ldx ST_KEYS             ; typing an answer: A = one key
         beq _line
         cmp #10                 ; the LF or NUL that telnet sends after the CR of an Enter is not a key (the board hands a PFile every byte)
