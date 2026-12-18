@@ -44,13 +44,17 @@ _b      sta pr_b
         beq show40
         cmp #2
         beq intro
+        cmp #4
+        beq death
+        cmp #5
+        beq waka
         jsr record
         clc
         lda #PF_STAY
         rts
 
 ; ---- function 2: the intro tune, after the screen is painted (ANSI music for a caller who may have it: api_caps) --------------------
-; A tick is 12 jiffies on level 1, so the wait of INTRO_TICKS keeps Pac-Man standing for the 4.1 seconds of the tune.
+; A tick is 12 jiffies on level 1, so the wait of INTRO_TICKS (22 = 4.4 s) keeps Pac-Man standing for the 4.2 seconds of the tune at T220.
 INTRO_TICKS = 22
 intro:  jsr api_caps
         beq _no                 ; no music for this caller: READY! as before
@@ -62,9 +66,42 @@ intro:  jsr api_caps
 _no     clc
         lda #PF_STAY
         rts
-; ESC [ | = CTerm's music, MB = in the background (the maze and READY! are there at once), T225 = a sixteenth is 0.067 s.
-; The opening phrases of the arcade game: B B F# D# B F# D# / C C G E C G E / B B F# D# B F# D# / D# E F F F# G G G# A B (4 measures of 16)
-s_intro .text 27, "[|MBT225L16O3BO4BF#D#B8F#8D#4P4O4CO5CO4GEO5C8O4G8E4P4O3BO4BF#D#B8F#8D#4P4O4D#EFFF#GGG#AB4", 14, 0
+; ESC [ | = CTerm's music, MB = in the background (the maze and READY! are there at once), T220 = a sixteenth is 0.068 s (from the owner's MIDI file, Pacman Theme.mid, the 8-Bit Sine track: 220 bpm, 62 sixteenths = 4.2 s; C4 is O3: the true pitch).
+; The arcade intro from the MIDI file: C, then a semitone up (C#), C again, and the rising run (4 measures of 16 sixteenths).
+s_intro .text 27, "[|MBT220L16O3CPO4CPO3GPEPO4CO3GP8EEP8C#PO4C#PO3G#PFPO4C#O3G#P8FFP8CPO4CPO3GPEPO4CO3GP8EEP8EFF#PF#GG#PG#AA#PO4CC", 14, 0
+
+; ---- function 4: the death tune, when Pac-Man is caught (the same rule: only for a caller api_caps lets hear it) --------------------
+death:  jsr api_caps
+        beq _nd
+        lda #<s_death
+        ldy #>s_death
+        jsr api_print
+_nd     clc
+        lda #PF_STAY
+        rts
+; from the owner's MIDI file (Pac Man Death.mid): a chromatic glide down from D (64th notes at 100 bpm, 2.1 s), then the arpeggio E G B D twice; C4 is O3
+s_death .text 27, "[|MBT100L64O4DC#DC#CC#CO3BO4CO3BA#BA#AG#AG#GG#GF#GF#FF#FED#ED#DD#DC#DC#CC#CO2BA#BA#AA#AG#AEGBO3DPO2EGBO3D", 14, 0
+
+; ---- function 5: the waka sound when a dot is eaten: the two halves in turn (from the owner's MIDI, Pacman - waka waka.mid, 300 bpm, 64th notes:
+; E C F# up, then B E A down (every other note of the sweep: shorter, so the strings never queue up); T255 is the fastest tempo, a note lasts 15 ms; C4 is O3) -------------------------------------------------
+waka:   jsr api_caps
+        beq _nw
+        lda ps_wk
+        eor #1
+        sta ps_wk
+        beq _ka
+        lda #<s_wa
+        ldy #>s_wa
+        jsr api_print
+        jmp _nw
+_ka     lda #<s_ka
+        ldy #>s_ka
+        jsr api_print
+_nw     clc
+        lda #PF_STAY
+        rts
+s_wa    .text 27, "[|MBT255L64O1EO2CF#", 14, 0
+s_ka    .text 27, "[|MBT255L64O2BEO1A", 14, 0
 
 ; ---- function 0: the score goes into the table -----------------------------------------------------------------
 record: ldx #31

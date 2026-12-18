@@ -66,6 +66,7 @@ ps_g2     = PF_STATE+157    ; PETSCII: the screen column of the last goto
 ps_t1     = PF_STATE+159    ; scratch
 ps_t2     = PF_STATE+160
 ps_t3     = PF_STATE+161
+ps_wk     = PF_STATE+162    ; the waka sound: which half comes next (0 wa, 1 ka)
 ps_cols   = PF_STATE+158    ; the caller's columns (40 or 80), for the start of the game
 
 ; PETSCII: the codes that put the cursor on row, column (1-based) from the top left

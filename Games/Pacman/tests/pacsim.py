@@ -596,7 +596,7 @@ class Start(unittest.TestCase):
         b.caps = 0x40
         b.start()
         text = b"".join(b.out)
-        self.assertIn(b"\x1b[|MBT225", text)
+        self.assertIn(b"\x1b[|MBT220", text)
         self.assertTrue(text.rstrip(b"\x00").endswith(b"\x0e") or b"\x0e" in text)
         self.assertEqual(text.count(b"\x1b[|MB"), 1)
         self.assertGreater(text.index(b"\x1b[|MB"), text.index(b"READY!"), "the tune comes after the screen and READY!")
@@ -856,6 +856,32 @@ class Movement(unittest.TestCase):
             if (nx, ny) in self.pas:
                 out[d] = (nx, ny)
         return out
+
+    def _waka_run(self, caps, ticks=14):
+        b = Board()
+        b.caps = caps
+        b.start()
+        b.skip_ready()
+        seen, worst = [], 0
+        for _ in range(ticks):
+            b.tick()
+            worst = max(worst, b.printed())
+            t = b"".join(b.out)
+            for m in (b"O1EO2C", b"O2BEO1A"):
+                if m in t:
+                    seen.append(m)
+        return b, seen, worst
+
+    def test_eating_dots_wakas_wa_then_ka_when_music_is_allowed(self):
+        b, seen, worst = self._waka_run(0x40)
+        self.assertGreaterEqual(len(seen), 4, "a dot a tick while he runs along the row")
+        self.assertEqual(seen[0], b"O1EO2C")
+        self.assertEqual(seen[:4], [b"O1EO2C", b"O2BEO1A", b"O1EO2C", b"O2BEO1A"], "wa, ka, wa, ka")
+        self.assertLessEqual(worst, BUDGET)
+
+    def test_no_waka_without_music(self):
+        b, seen, worst = self._waka_run(0)
+        self.assertEqual(seen, [])
 
     def test_the_start_moves_left(self):
         b = self.b
@@ -1290,6 +1316,28 @@ class Ghosts(unittest.TestCase):
         b.put_ghost(2, 6, 18, LEFT)
         b.tick()                                       # he walks into it
         self.assertEqual(b.byte("ps_lives"), 2)
+
+    def test_the_death_tune_plays_when_he_is_caught_and_music_is_allowed(self):
+        b = self.b
+        b.caps = 0x40
+        b.ticks(15)
+        b.place(5, 18, RIGHT)
+        b.put_ghost(2, 6, 18, LEFT)
+        b.tick()
+        text = b"".join(b.out)
+        self.assertEqual(b.byte("ps_lives"), 2)
+        self.assertEqual(text.count(b"\x1b[|MBT100L64"), 1)
+        self.assertIn(b"\x0e", text)
+        self.assertLessEqual(b.printed(), BUDGET)
+
+    def test_no_death_tune_without_music(self):
+        b = self.b
+        b.ticks(15)
+        b.place(5, 18, RIGHT)
+        b.put_ghost(2, 6, 18, LEFT)
+        b.tick()
+        self.assertEqual(b.byte("ps_lives"), 2)
+        self.assertNotIn(b"\x1b[|", b"".join(b.out))
 
     def test_a_ghost_that_walks_into_pacman_catches_him(self):
         b = self.b

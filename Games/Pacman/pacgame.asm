@@ -169,9 +169,7 @@ _clr    sta PF_STATE,x
         sta ps_ti
         lda #2
         jsr api_after
-        lda #PF_STAY
-        clc
-        rts
+        jmp key._stay
         .endif
 
 ; a key was pressed on the start screen: the game begins (or he leaves)
@@ -372,9 +370,7 @@ _pause  lda ps_pz
         ldy #>s_paused
         jsr o_print
         jmp _stay
-_unp    lda #<s_noready
-        ldy #>s_noready
-        jsr o_print
+_unp    jsr pnr
         jmp _stay
 
 leave:  lda #0
@@ -433,7 +429,6 @@ _a      lda #1
         bcs _tw
         lda #2
         jsr api_after
-        jmp _tw
 _tw      lda #PF_STAY
         clc
         rts
@@ -500,12 +495,8 @@ _bye    jsr record              ; the score goes into the table, and the table i
         sta ps_dc
         lda #2
         jsr api_after
-        lda #PF_STAY
-        clc
-        rts
-_clr    lda #<s_noready
-        ldy #>s_noready
-        jsr o_print
+        jmp key._stay
+_clr    jsr pnr
         jmp _rearm
 _go     inc ps_ticks
         lda ps_ft               ; the fruit goes away
@@ -570,9 +561,7 @@ _rearm  jsr api_flush           ; keys queued up while the board was busy are st
         lda #0
         sta ps_esc
         jsr arm
-        lda #PF_STAY
-        clc
-        rts
+        jmp key._stay
 
 ; arm the next tick: the level sets the pace
 arm:    jsr lidx
@@ -604,9 +593,7 @@ _cp     lda mz_dots,x
         lda #<s_maze
         ldy #>s_maze
         jsr o_show
-        lda #<s_noready
-        ldy #>s_noready
-        jsr o_print
+        jsr pnr
         #unk
         jsr reset_actors
         jsr draw_actors
@@ -741,6 +728,11 @@ _n      dey
         clc
         rts
 
+; clear the READY! (shared: the main part is full)
+pnr:    lda #<s_noready
+        ldy #>s_noready
+        jmp o_print
+
 ; Pac-Man is on (ps_nx, ps_ny): eat what is there
 eat:    jsr cellbit
         sta $FD
@@ -750,6 +742,11 @@ eat:    jsr cellbit
         eor $FD
         sta ps_map,x
         dec ps_dots
+        .if !PET
+        lda #1                  ; the waka sound (PACMAN1.PF, function 5: only if the caller may have music)
+        ldx #5
+        jsr api_part
+        .endif
         jsr fruit_check
         jsr is_pellet
         lda #10
@@ -1260,7 +1257,12 @@ _e      ldx ps_i
         bne _e
         lda #1
         sta ps_dy
+        .if !PET
+        ldx #4                  ; the death tune (PACMAN1.PF, function 4: only if the caller may have music); A = 1 is the part
+        jmp api_part
+        .else
         rts
+        .endif
 
 ; one frame of the death animation per tick: he flashes, spins smaller, bursts and fades out; then the next life
 dying:  ldx ps_dy
