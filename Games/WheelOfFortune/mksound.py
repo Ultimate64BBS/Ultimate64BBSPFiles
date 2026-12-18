@@ -58,6 +58,10 @@ S = {
     2: "MBT120L48O2G8F#8F8E3",
     # 3: the wheel spinning: clicks that start fast and slow down (a draft)
     3: wheel()[0],
+    # 4: a letter is in the puzzle: a short rising ding, C then G (a draft)
+    4: "MBT240L48O4C12G6",
+    # 5: a letter is not in the puzzle: a low buzz, two close low notes alternating (a draft)
+    5: "MBT240L48O1C16C#16C16C#16C16C#16",
 }
 for n, s in S.items():
     open("out/S%d.M" % n, "wb").write(b"\x1b[|" + s.encode() + b"\x0e")
