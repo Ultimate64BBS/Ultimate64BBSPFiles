@@ -2,12 +2,12 @@
 """mkmusic.py - turns the owner's theme MIDI (one voice) into out/THEME.MUS: ANSI music for the main menu.
 Usage: python3 mkmusic.py "D:/WOF-MIDI/theme-stripped-Flute.mid" [out/THEME.MUS]
 SyncTERM cannot stop a song once it is sent (no sequence does, cterm.txt), so the theme is sent in chunks of about two seconds and a
-command just stops sending. One file per chunk, THEME1.MUS ..: <delay byte: timer events to wait, 1..15>  ESC [ |  MB T<bpm> L16 O<n> ... ^N
+command just stops sending. One file per chunk, T1.M ..: <delay byte: jiffies until the next chunk is sent>  ESC [ |  MB T<tempo> L48 O<n> ... ^N
 (C4 = MIDI 60 = O3 C, the owner's PLAY mapping). WOF1 th_step reads the next file at each chunk; a missing file ends the song.
 Durations are in sixteenths; a duration that is not a plain note length is split into plain ones (the same pitch struck again)."""
 import struct, sys
 src = sys.argv[1]
-dst = sys.argv[2] if len(sys.argv) > 2 else "out/THEME.MUS"   # only the folder of this name is used: out/THEME1.MUS .. THEME8.MUS
+dst = sys.argv[2] if len(sys.argv) > 2 else "out/THEME.MUS"   # only the folder of this name is used: out/T1.M .. T7.M
 d = open(src, "rb").read()
 div = struct.unpack(">H", d[12:14])[0]
 p = 22; end = p + struct.unpack(">I", d[18:22])[0]
@@ -36,15 +36,18 @@ for t, kind, n in ev:
     if kind: on[n] = t
     elif n in on: notes.append((on.pop(n), t, n))
 notes.sort()
-LEN = {16: "1", 12: "2.", 8: "2", 6: "4.", 4: "4", 3: "8.", 2: "8", 1: ""}
-def lens(n):                                   # n sixteenths as plain lengths
+# A sixteenth of the MIDI is 1/48 of a whole note here (tempo bpm/3), so every length (1,2,3,4,6,8,12,16 sixteenths) is a plain reciprocal 48/d
+# (48, 24, 16, 12, 8, 6, 4, 3): no dotted notes and no tied (struck again) notes, which the terminal may play differently.
+LEN = {v: str(48 // v) for v in (16, 12, 8, 6, 4, 3, 2, 1)}
+def lens(n):                                   # n sixteenths as plain or dotted lengths (a dotted note is one held note, not two strikes)
     out = []
-    for v in (16, 8, 4, 2, 1):
-        while n >= v: out.append(LEN[v]); n -= v
+    for v in (16, 12, 8, 6, 4, 3, 2, 1):
+        while n >= v: out.append((v, LEN[v])); n -= v
     return out
 NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 PER = 30                                       # a chunk is at least this many sixteenths (about 2 s)
-LEAD = 15                                      # jiffies: the next chunk is sent this long before the last one ends (the terminal queues it)
+TEMPO = round(bpm / 3)                         # quarter notes per minute for the PLAY string (a quarter = 12 of our 48ths)
+LEAD = 29                                      # jiffies: the next chunk is sent this long before the last one ends (the terminal queues it)
 toks = []; octv = None; pos = 0                # (start in sixteenths, duration, text without the octave, octave)
 for a, b, n in notes:
     r = round((a - pos) / q)
@@ -53,8 +56,7 @@ for a, b, n in notes:
         if v not in LEN: raise SystemExit("rest %d" % v)
         toks.append((pos // q, v, "P" + LEN[v], None)); pos += v * q; r -= v
     dur = max(1, round((b - a) / q))
-    for L in lens(dur):
-        v = {"": 1, "8": 2, "4": 4, "2": 8, "1": 16}[L]
+    for v, L in lens(dur):
         toks.append((pos // q, v, NAMES[n % 12] + L, n // 12 - 2)); pos += v * q
     pos = max(pos, b)
 chunks = []; cur = []; curdur = 0; octv = None
@@ -66,17 +68,17 @@ for st, v, text, o in toks:
     cur.append((text, o)); curdur += v
 close()
 import glob, os
-for f in glob.glob(os.path.join(os.path.dirname(dst) or ".", "THEME*.MUS")): os.remove(f)
+for f in glob.glob(os.path.join(os.path.dirname(dst) or ".", "T?.M")): os.remove(f)
 TICK = 10                                      # jiffies per timer event in WOF1 (a caller's keys wait for the timer, so it must be short)
 sizes = []
 for k, (dur, items) in enumerate(chunks, 1):
     o0 = next((o for _, o in items if o is not None), 3)
-    s = "MBT%dL16O%d" % (bpm, o0); oc = o0
+    s = "MBT%dL48O%d" % (TEMPO, o0); oc = o0
     for text, o in items:
         if o is not None and o != oc: s += "O%d" % o; oc = o
         s += text
-    jif = dur * 60 * 60 / bpm / 4              # the chunk lasts this long; the next is sent LEAD jiffies early
-    delay = max(1, min(15, round((jif - LEAD) / TICK) - 1))   # timer events to wait: the next chunk goes out after (delay + 1) of them
+    jif = dur * 60 * 60 / (3 * TEMPO) / 4              # the chunk lasts this long; the next is sent LEAD jiffies early
+    delay = max(30, min(255, int(jif - LEAD)))   # jiffies until the next chunk is sent (one timer per chunk: it fires when the board comes to it, a jiffy or two late each time, so LEAD holds that up)
     data = bytes([delay]) + b"\x1b[|" + s.encode() + b"\x0e"
-    open(os.path.join(os.path.dirname(dst) or ".", "THEME%d.MUS" % k), "wb").write(data); sizes.append(len(data))
-print(len(notes), "notes,", len(chunks), "chunks (THEME1.MUS ..),", bpm, "bpm,", sizes, "bytes")
+    open(os.path.join(os.path.dirname(dst) or ".", "T%d.M" % k), "wb").write(data); sizes.append(len(data))
+print(len(notes), "notes,", len(chunks), "chunks (T1.M ..),", bpm, "bpm,", sizes, "bytes")

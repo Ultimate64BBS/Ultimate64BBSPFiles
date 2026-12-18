@@ -1062,56 +1062,38 @@ bo_cl   .byte $93, $0E, 0
 
         .include "WOFMENU.INC"
 
-; ---- the menu theme. SyncTERM cannot stop a song once it is sent, so the theme is THEME1.MUS .. THEME8.MUS (mkmusic.py, from the owner's MIDI), chunks of about two
-; seconds: <timer events to wait> ESC [ | MB ... ^N. th_start sends the first and asks for a timer (api_after, THEME_TICK jiffies: a caller's keys wait for the timer, so it is short);
-; the main part passes each timer event here (function 5), counts down, and sends the next chunk until the menu is left (ST_KEYS <> 5), a command clears ST_TH
-; (the main part) or the next file is missing. ST_TH: low nibble = the chunk to send next (1..), high nibble = timer events left before it.
-THEME_TICK = 10
+; ---- the menu theme. SyncTERM cannot stop a song once it is sent, so the theme is T1.M .. Tn.M (mkmusic.py, from the owner's MIDI), chunks of about two
+; seconds: <jiffies until the next chunk is sent> ESC [ | MB ... ^N. th_start sends the first and asks for one timer (api_after); the main part passes the timer event
+; here (function 5) and the next chunk follows, sent a little before the last one ends (the terminal queues it), until the menu is left (ST_KEYS <> 5) or a command
+; clears ST_TH (the main part). The file after the last is missing: the song starts again (it loops). The menu reads keys in api_mode 2, so the timer does not hold them.
+; ST_TH = the chunk to send next (1..).
 th_start
         lda ST_TH
         bne th_rts              ; already running (the menu was drawn again): let it go on
-        lda #1
-        sta ST_TH
+        inc ST_TH               ; (0 -> 1: the first chunk)
         bne th_step
 th_timer                        ; (the main part calls it only while ST_TH <> 0)
-        ldx ST_KEYS
-        cpx #5
+        lda ST_KEYS
+        cmp #5
         bne th_off              ; the caller left the menu (the quit question, a page): no more
-        lda ST_TH
-        sec
-        sbc #$10
-        bcc th_step             ; no events left: the next chunk
-        sta ST_TH
-        lda #THEME_TICK
-        jmp api_after
 th_step jsr api_caps
         beq th_off
-        ldx #10
+        ldx #4
 _tp1    lda s_theme,x
         sta PF_SCRATCH,x
         dex
         bpl _tp1
         lda ST_TH
-        and #15
         ora #'0'
-        sta PF_SCRATCH+5        ; THEME<n>.MUS
+        sta PF_SCRATCH+1        ; T<n>.M
         jsr api_read_own
-        bcs th_off              ; no such file: the song is over
+        bcs th_wrap             ; no such file: the song is over, and it starts again (the loop)
         sta PTR
         sty PTR+1
-        lda ST_TH
-        and #15
-        tax
-        inx
+        inc ST_TH
         ldy #0
-        lda (PTR),y             ; the events to wait for the next chunk
-        asl
-        asl
-        asl
-        asl
-        stx ST_TH
-        ora ST_TH
-        sta ST_TH
+        lda (PTR),y             ; the jiffies until the next chunk
+        pha
         lda PTR
         clc
         adc #1
@@ -1119,9 +1101,12 @@ _tp1    lda s_theme,x
         bcc _tg2
         iny
 _tg2    jsr api_print
-        lda #THEME_TICK
+        pla
+        jmp api_after
+th_wrap lda #1                  ; the next chunk is the first again, at the next timer (at once)
+        sta ST_TH
         jmp api_after
 th_off  lda #0
         sta ST_TH
 th_rts  rts
-s_theme .null "THEME0.MUS"
+s_theme .null "T0.M"
