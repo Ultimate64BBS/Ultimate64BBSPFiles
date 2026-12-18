@@ -42,6 +42,8 @@ def from_midi(path, speed=1):
 S = {
     # 1: the owner's own transcription (solve.mid, 2026-12-18): G A A# A A# C, D, G
     1: from_midi("D:/WOF-MIDI/solve.mid", 2),   # twice as fast as the MIDI (owner, 2026-12-18)
+    # 2: Bankrupt, an invented placeholder (G3, F#3, F3, then a long E3 (owner)), not from a recording
+    2: "MBT120L48O2G8F#8F8E3",
 }
 for n, s in S.items():
     open("out/S%d.M" % n, "wb").write(b"\x1b[|" + s.encode() + b"\x0e")
