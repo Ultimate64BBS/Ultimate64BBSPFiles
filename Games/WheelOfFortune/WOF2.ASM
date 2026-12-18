@@ -231,7 +231,9 @@ _lose   lda #2
         lda #<s_lose
         ldy #>s_lose
         jmp _ask
-_bank   lda #1
+_bank   lda #'2'                ; Bankrupt (S2.M)
+        jsr snd
+        lda #1
         sta ST_PEND
         lda #<s_bank
         ldy #>s_bank
@@ -321,6 +323,8 @@ f_tick  lda ST_SW
         ldy #>s_arc3
         jsr api_mci
         jsr draw_frame
+        lda #'3'                ; the wheel's clicks (S3.M) start with the wedges
+        jsr snd
         lda #2
         sta ST_SW
         jmp _tw
@@ -594,7 +598,9 @@ _c2     lda #0
         jsr say_no
         jsr miss
         jmp _c9
-_c3     jsr times               ; ST_MV = value * count
+_c3     lda #'4'                ; the ding (S4.M)
+        jsr snd
+        jsr times               ; ST_MV = value * count
         jsr add_mv
         lda #<s_yes1
         ldy #>s_yes1
@@ -686,7 +692,9 @@ _v6     lda ST_FVS              ; (a wrong free vowel does not end the turn)
         bne _v6a
         jsr miss
 _v6a    jmp after_guess
-_v7     lda #<s_vyes1
+_v7     lda #'4'
+        jsr snd
+        lda #<s_vyes1
         ldy #>s_vyes1
         jsr say
         lda ST_COUNT
@@ -927,6 +935,8 @@ eol     lda ST_BRD
 _eo     rts
 
 say_no                          ; "Sorry, no X in the puzzle."
+        lda #'5'                ; the low buzz (S5.M)
+        jsr snd
         lda #<s_no1
         ldy #>s_no1
         jsr say

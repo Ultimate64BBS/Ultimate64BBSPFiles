@@ -884,7 +884,13 @@ _lc2b   and #1
 ; enough: the caller is no longer the last player, so P plays) and a key leads back to the menu (the main part's state 12).
 BWAIT   = 2
 
-bouncer lda #'0'                ; a file BOUNCE0.TXT in the folder switches the bouncer off (the sysop testing alone)
+bouncer jsr api_user             ; the sysop (level 3) always gets past the bouncer
+        cpx #3
+        bcc _bs
+        clc
+        lda #0
+        rts
+_bs     lda #'0'                ; a file BOUNCE0.TXT in the folder switches the bouncer off (the sysop testing alone)
         jsr bo_fnm
         jsr api_read_own
         bcs _bz
