@@ -35,8 +35,12 @@ _f6     cmp #6
         bne _f7
         jmp f_use
 _f7     cmp #7
-        bne done
+        bne _f8
         jmp f_tick              ; a timer event of the wedges
+_f8     cmp #8                  ; the sound test (part 4, key 1..9 with DEBUG.TXT): Y = the digit
+        bne done
+        lda ST_T1
+        jsr snd
 done    clc
         lda #0
         rts
@@ -833,6 +837,8 @@ _w3     lda ST_CASH
         ldy ST_CASH+1
         jsr api_num
         jsr eol
+        lda #'1'                ; the solved sound (S1.M)
+        jsr snd
         lda #1
         sta ST_WON
         rts
@@ -1132,3 +1138,21 @@ s_use     .text 25, "C", "A", "You use $300 of your previous funds", 25, "n1", 0
 s_nouse   .text "No previous funds to use now", 25, "n1", 0
 s_wrong   .text "Not it. Your turn is over.", 25, "n1", 0
 s_win     .text 25, "C", "A", "SOLVED! You win $", 0
+
+; snd: A = the digit of a sound file S<n>.M in the PFile's folder (mksound.py): played in the background for a caller api_caps lets hear it (ANSI music callers only)
+snd     pha
+        jsr api_caps
+        beq _sn
+        ldx #4
+_sn1    lda s_snd,x
+        sta PF_SCRATCH,x
+        dex
+        bpl _sn1
+        pla
+        sta PF_SCRATCH+1
+        jsr api_read_own
+        bcs _sn9
+        jmp api_print           ; (the text is the whole music string)
+_sn     pla
+_sn9    rts
+s_snd   .null "S0.M"

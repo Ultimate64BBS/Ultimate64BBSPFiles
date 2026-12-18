@@ -139,6 +139,11 @@ _fk0    cmp #'a'
         and #$DF
 _k0     cmp #'!'
         beq dbgb
+        cmp #'1'                ; 1..9: the sound test (debug, with DEBUG.TXT): plays S<n>.M
+        bcc _k00
+        cmp #'9'+1
+        bcc dbgb
+_k00
         ldx #0
 _k1     cmp keys,x
         beq _k2
@@ -201,14 +206,25 @@ keys    .text "HYALBSI?/"
 keys_n  = 9
 
 ; dbgb: the debug way into the bonus round (ANSI and PETSCII): the key ! at the menu, only while the file DEBUG.TXT is in the PFile's folder
-dbgb    ldx #9
+dbgb    pha
+        ldx #9
 dbg1    lda s_dbg,x
         sta PF_SCRATCH,x
         dex
         bpl dbg1
         jsr api_read_own
         bcs dbgx
-        lda #9
+        pla
+        cmp #'!'
+        beq _dbb
+        tay                     ; a digit: the sound test (part 2, function 8)
+        lda #2
+        ldx #8
+        jsr api_part
+        clc
+        lda #0
+        rts
+_dbb    lda #9
         sta ST_KEYS
         lda #5
         ldx #0
@@ -217,7 +233,8 @@ dbg1    lda s_dbg,x
         clc
         lda #0
         rts
-dbgx    clc
+dbgx    pla
+        clc
         lda #3                  ; not a menu key
         rts
 s_dbg   .text "DEBUG.TXT", 0
