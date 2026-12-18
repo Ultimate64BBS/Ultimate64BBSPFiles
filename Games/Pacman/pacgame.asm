@@ -34,10 +34,6 @@ WS        = 14*WIDE         ; (the wide maze: texts that sit over the middle or 
 LVLCOL    = 34+2*WS         ; where the fruit of the level is drawn, bottom right (row 25)
 FR1       = MZ_FR1          ; dots eaten when the fruit comes, the first and the second time
 FR2       = MZ_FR2
-DBG_X     = MZ_DBG_X        ; the debug key leaves one dot
-DBG_Y     = MZ_DBG_Y
-DBG_O     = MZ_DBG_O
-DBG_M     = MZ_DBG_M
         .else
 GHOST     = 'A'
 EYES      = 'o'
@@ -45,10 +41,6 @@ LVLROW    = 24
 LVLCOL    = 66
 FR1       = 50
 FR2       = 120
-DBG_X     = 11
-DBG_Y     = 14
-DBG_O     = 4*14+1
-DBG_M     = $10
         .endif
 LEFT      = 3
 READY     = 15              ; ticks of READY! after a start or a death
@@ -212,9 +204,8 @@ _cp     lda mz_dots,x
         jsr draw_actors
         jsr ready
         .if !PET
-        lda #1                  ; the intro tune (PACMAN1.PF, function 2: only if the caller may have music; it lengthens READY)
-        ldx #2
-        jsr api_part
+        ldx #2                  ; the intro tune (PACMAN1.PF, function 2: only if the caller may have music; it lengthens READY)
+        jsr snd1
         .endif
         jsr arm
         jmp key._stay           ; (A = PF_STAY, clc, rts: shared, the main part is full)
@@ -265,39 +256,85 @@ _gone   lda #PF_LEAVE
         .endif
 
 ; ---- keys -------------------------------------------------------------------------------------------------
+        .if DBGK                ; debug build (pacmandbg.asm): the last six bytes the game received, in hex, on row 25
+ps_kl   = PF_STATE+164
+dbg_key:
+        ldx #0
+_dk     lda ps_kl+1,x
+        sta ps_kl,x
+        inx
+        cpx #5
+        bne _dk
+        tsx                     ; the byte was pushed by key
+        lda $0103,x
+        sta ps_kl+5
+        lda #<s_dbg
+        ldy #>s_dbg
+        jsr o_print
+        lda #0
+        sta ps_t1
+_dp     ldx ps_t1
+        lda ps_kl,x
+        pha
+        lsr
+        lsr
+        lsr
+        lsr
+        jsr dbg_hex
+        pla
+        and #15
+        jsr dbg_hex
+        lda #' '
+        jsr o_putc
+        inc ps_t1
+        lda ps_t1
+        cmp #6
+        bne _dp
+        rts
+dbg_hex cmp #10
+        bcc _dh
+        adc #6
+_dh     adc #'0'
+        jmp o_putc
+s_dbg   .text 27, "[22H", 0
+        .endif
 key:
+        .if DBGK
+        pha
+        jsr dbg_key
+        pla
+        .endif
         .if !PET
         ldx ps_ti
         beq _k0
         jmp title_key
         .endif
-_k0     ldx ps_esc
-        bne _inesc
-        cmp #27
-        bne _plain
+_k0     cmp #27                 ; an arrow is ESC [ A-D; a flush can drop its first bytes, so the [ starts it by itself too
+        bne _nesc
         lda #1
-        sta ps_esc
-        jmp _stay
-_inesc  cpx #1
-        bne _final
+        bne _sx
+_nesc   cmp #'['
+        beq _br
+        cmp #'O'                ; ESC O A-D: the cursor keys in application mode (SyncTERM after ESC [ ? 1 h)
+        bne _nbr
+        ldy ps_esc
+        dey
+        bne _nbr
+_br     lda #2
+_sx     sta ps_esc
+        bne _stay
+_nbr    ldy ps_esc
         ldx #0
         stx ps_esc
-        cmp #'['
-        bne _stay
-        lda #2
-        sta ps_esc
-        jmp _stay
-_final  ldx #0
-        stx ps_esc
-        sec
+        cpy #2
+        bne _plain
+_final  sec
         sbc #'A'                ; A B C D = up down right left
         cmp #4
         bcs _stay
         tax
         lda arrowdir,x
-        sta ps_want
-        jsr api_flush           ; like Minesweeper: a held key repeats faster than the board runs, so the rest of the queue is dropped
-        jmp _stay
+        jmp _pg1
 _plain
         .if PET
         ldx #3
@@ -306,15 +343,13 @@ _pa     cmp petkeys,x           ; the cursor keys: up, right, down, left
         dex
         bpl _pa
         .endif
-        cmp #'!'                ; debug: one dot left, to see a level end
-        beq _dbg
-        cmp #'@'                ; debug: back to three lives
-        beq _lives
         and #$DF
         cmp #'Q'
         beq _quit
+        .if !DBGK
         cmp #'P'
         beq _pause
+        .endif
         ldx #7
 _find   cmp keytab,x
         beq _got
@@ -324,7 +359,10 @@ _find   cmp keytab,x
 _got    txa
         and #3
 _pg1    sta ps_want
-        jsr api_flush
+        .if !NOFLUSH
+        jsr api_flush           ; like Minesweeper: a held key repeats faster than the board runs, so the rest of the queue is dropped
+        .endif
+        jsr early
 _stay   lda #PF_STAY
         clc
         rts
@@ -332,36 +370,12 @@ _stay   lda #PF_STAY
 _pg     txa
         jmp _pg1
         .endif
-_dbg    ldx #4*MZ_H-1
-        lda #0
-_z      sta ps_map,x
-        dex
-        bpl _z
-        lda #DBG_M              ; one dot, two cells from where he starts
-        sta ps_map+DBG_O
-        lda #1
-        sta ps_dots
-        lda #0
-        sta ps_ft
-        lda #<s_mazed
-        ldy #>s_mazed
-        jsr o_show
-        #unk
-        lda #DBG_Y
-        ldx #DBG_X
-        jsr redraw_cell
-        jsr draw_actors
-        jsr draw_level
-        jmp _stay
-_lives  lda #3
-        sta ps_lives
-        jsr draw_lives
-        jmp _stay
 _quit   jsr record
         jsr leave
         lda #PF_LEAVE
         clc
         rts
+        .if !DBGK
 _pause  lda ps_pz
         eor #1
         sta ps_pz
@@ -372,6 +386,25 @@ _pause  lda ps_pz
         jmp _stay
 _unp    jsr pnr
         jmp _stay
+        .endif
+
+; a key that turns him: if the new way is open now, the next tick comes at once instead of up to a tick later (the wire adds to that wait)
+early:  lda ps_pz              ; (not while paused, dying or waiting: those ticks count)
+        ora ps_dy
+        ora ps_wait
+        bne _er
+        lda ps_want
+        cmp ps_dir
+        beq _er
+        ldx ps_x
+        stx ps_cx
+        ldx ps_y
+        stx ps_cy
+        jsr step
+        bcs _er
+        lda #1
+        jmp api_after
+_er     rts
 
 leave:  lda #0
         jsr api_door
@@ -499,6 +532,9 @@ _bye    jsr record              ; the score goes into the table, and the table i
 _clr    jsr pnr
         jmp _rearm
 _go     inc ps_ticks
+        .if !PET
+        jsr snd                 ; the siren of the ghosts (the same call as the score's)
+        .endif
         lda ps_ft               ; the fruit goes away
         beq _nofruit
         dec ps_ft
@@ -513,10 +549,22 @@ _nofruit
         sta ps_oy
         lda ps_want
         jsr try_move
-        bcs _cur
-        lda ps_want
+        bcs _late
+_wok    lda ps_want
         sta ps_dir
         jmp _moved
+_late   lda ps_want             ; a turn that came a cell late (the wire and the tick take a few tenths of a second): if the way was open
+        cmp ps_dir              ; one cell back, he cuts the corner: back a cell, then the turn
+        beq _cur
+        lda ps_dir
+        eor #2
+        jsr try_move
+        bcs _cur
+        lda ps_want
+        jsr try_move
+        bcc _wok
+        lda ps_dir              ; (a wall: forward again to where he was)
+        jsr try_move
 _cur    lda ps_dir
         jsr try_move
         bcs _ghosts
@@ -728,6 +776,11 @@ _n      dey
         clc
         rts
 
+; PACMAN1.PF: function 5 (the sounds: what was eaten, the siren) from snd, any other function from snd1 (X)
+snd:    ldx #5
+snd1:   lda #1
+        jmp api_part
+
 ; clear the READY! (shared: the main part is full)
 pnr:    lda #<s_noready
         ldy #>s_noready
@@ -742,11 +795,6 @@ eat:    jsr cellbit
         eor $FD
         sta ps_map,x
         dec ps_dots
-        .if !PET
-        lda #1                  ; the waka sound (PACMAN1.PF, function 5: only if the caller may have music)
-        ldx #5
-        jsr api_part
-        .endif
         jsr fruit_check
         jsr is_pellet
         lda #10
@@ -1712,6 +1760,9 @@ _l      jsr draw_ghost
         rts
 
 draw_score:
+        .if !PET
+        jsr snd
+        .endif
         jsr check_life
         #unk
         lda #<s_sc
@@ -2047,10 +2098,8 @@ s_eyes  .byte $05, 0
 s_busy  .text "PAC-MAN IS IN USE.", 13, 10, 0
         .if WIDE
 s_maze  .text "MAZEW", 0
-s_mazed .text "MAZEWD", 0
         .else
 s_maze  .text "MAZE", 0
-s_mazed .text "MAZED", 0
         .endif
 s_cls   .byte $93, $8E, $05, 0
 s_head  .byte $05
@@ -2123,7 +2172,6 @@ s_eyes  .text 27, "[0;37m", 0
 s_need  .text "Pac-Man needs an ANSI terminal.", 13, 10, 0
 s_busy  .text "Pac-Man is being played on another node.", 13, 10, 0
 s_maze  .text "MAZE", 0
-s_mazed .text "MAZED", 0
 s_cls   .text 27, "[0m", 27, "[2J", 0
 s_head  .text 27, "[1;37m", 27, "[1;14H1UP", 27, "[1;32HHIGH SCORE", 0
 s_sc    .text 27, "[1;37m", 27, "[2;15H", 0
@@ -2135,7 +2183,9 @@ s_pel   .text 27, "[1;37m", $FE, " ", 0
 s_blank .text "  ", 0
 s_green .text 27, "[1;32m", 0
 s_lvl   .text 27, "[1;37m", 27, "[24;56HLEVEL ", 0
+        .if !DBGK
 s_paused .text 27, "[1;33m", 27, "[2;33HPAUSED", 0
+        .endif
 s_door  .text 27, "[1;35m", $C4, 0
 s_ready .text 27, "[1;33m", 27, "[2;34HREADY!", 0
 s_noready .text 27, "[2;33H          ", 0

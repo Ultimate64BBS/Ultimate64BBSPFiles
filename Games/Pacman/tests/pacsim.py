@@ -25,7 +25,7 @@ from py65.memory import ObservableMemory
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PAC = os.path.dirname(HERE)
-SRC = os.path.join(PAC, "pacman.asm")
+SRC = os.path.join(PAC, os.environ.get("PACSRC", "pacman.asm"))
 SRC1 = os.path.join(PAC, "pacman1.asm")
 BUILD = os.path.join(PAC, "build")
 
@@ -813,6 +813,122 @@ class Keys(unittest.TestCase):
             self.assertEqual(b.byte("ps_want"), d)
         self.assertEqual(b.byte("ps_esc"), 0)
 
+    def test_an_arrow_whose_escape_was_flushed_away_still_turns_him(self):
+        # api_flush after a key can drop the first bytes of the next arrow: the [ and the letter alone must still be that arrow,
+        # not 'A' = left or 'D' = right (2026-12-17: arrows needed several presses)
+        b = new_board()
+        for letter, d in ("A", UP), ("C", RIGHT), ("B", DOWN), ("D", LEFT), ("A", UP), ("D", LEFT):
+            b.key(ord("["))
+            b.key(ord(letter))
+            self.assertEqual(b.byte("ps_want"), d, letter)
+            self.assertEqual(b.byte("ps_esc"), 0)
+
+    def test_application_mode_arrows_esc_o_turn_him_too(self):
+        b = new_board()
+        for letter, d in ("A", UP), ("C", RIGHT), ("B", DOWN), ("D", LEFT):
+            b.key(ESC)
+            b.key(ord("O"))
+            b.key(ord(letter))
+            self.assertEqual(b.byte("ps_want"), d, letter)
+
+    def test_a_plain_o_is_not_an_arrow_start(self):
+        b = new_board()
+        b.arrow(UP)
+        b.key(ord("O"))
+        b.key(ord("D"))
+        self.assertEqual(b.byte("ps_want"), RIGHT, "O then D is the letter D = right")
+
+    def test_two_escapes_in_a_row_still_make_an_arrow(self):
+        b = new_board()
+        b.key(ESC)
+        b.key(ESC)
+        b.key(ord("["))
+        b.key(ord("C"))
+        self.assertEqual(b.byte("ps_want"), RIGHT)
+
+    def test_a_letter_after_a_lone_escape_is_not_an_arrow(self):
+        b = new_board()
+        b.arrow(UP)
+        b.key(ESC)
+        b.key(ord("D"))
+        self.assertEqual(b.byte("ps_want"), RIGHT, "ESC D is the letter D = right, not left")
+
+    def open_turn(self, b):
+        # a cell where he can go left and up: (x, y)
+        for (x, y) in sorted(pass_table()):
+            if (x - 1, y) in pass_table() and (x, y - 1) in pass_table():
+                return x, y
+        self.fail("no junction")
+
+    def test_a_turn_that_is_open_brings_the_next_tick_at_once(self):
+        b = new_board()
+        b.no_ghosts()
+        x, y = self.open_turn(b)
+        b.setb("ps_wait", 0)
+        b.place(x, y, LEFT)
+        b.after = 99
+        b.arrow(UP)
+        self.assertEqual(b.after, 1, "the turn is made on the next jiffy, not up to a tick later")
+
+    def test_a_blocked_turn_or_the_same_way_leaves_the_timer_alone(self):
+        b = new_board()
+        b.no_ghosts()
+        x, y = self.open_turn(b)
+        b.setb("ps_wait", 0)
+        b.place(x, y, LEFT)
+        b.after = 99
+        b.arrow(LEFT)
+        self.assertEqual(b.after, 99, "the same way: nothing to hurry")
+        b.place(x, y, LEFT)
+        b.arrow(DOWN) if (x, y + 1) not in pass_table() else b.arrow(RIGHT) if (x + 1, y) not in pass_table() else None
+        self.assertEqual(b.after, 99, "a wall: the want waits for a junction")
+
+    def test_no_hurry_while_waiting_paused_or_dying(self):
+        b = new_board()
+        b.no_ghosts()
+        x, y = self.open_turn(b)
+        for name in ("ps_wait", "ps_pz", "ps_dy"):
+            b.setb("ps_wait", 0)
+            b.setb("ps_pz", 0)
+            b.setb("ps_dy", 0)
+            b.setb(name, 3 if name != "ps_pz" else 1)
+            b.place(x, y, LEFT)
+            b.after = 99
+            b.arrow(UP)
+            self.assertEqual(b.after, 99, name)
+
+    def late_corner(self):
+        # (O, P): he runs right, P is one cell past O, up is open from O but a wall from P
+        pas = pass_table()
+        for (x, y) in sorted(pas):
+            if (x + 1, y) in pas and (x, y - 1) in pas and (x + 1, y - 1) not in pas and (x - 1, y) in pas:
+                return (x, y), (x + 1, y)
+        self.fail("no corner")
+
+    def test_a_turn_a_cell_late_still_turns_at_the_corner_behind(self):
+        b = new_board()
+        b.no_ghosts()
+        b.setb("ps_wait", 0)
+        (ox, oy), (px, py) = self.late_corner()
+        b.place(px, py, RIGHT)
+        b.setb("ps_want", UP)
+        b.tick()
+        self.assertEqual(b.pos(), (ox, oy - 1), "he cuts the corner: up from the cell he just passed")
+        self.assertEqual(b.byte("ps_dir"), UP)
+
+    def test_a_blocked_turn_with_no_corner_behind_just_goes_on(self):
+        b = new_board()
+        b.no_ghosts()
+        b.setb("ps_wait", 0)
+        (ox, oy), (px, py) = self.late_corner()
+        b.place(px, py, RIGHT)
+        b.setb("ps_want", DOWN)
+        if (ox, oy + 1) in pass_table() or (px, py + 1) in pass_table():
+            self.skipTest("down is open there")
+        b.tick()
+        self.assertEqual(b.pos(), (px + 1, py))
+        self.assertEqual(b.byte("ps_dir"), RIGHT)
+
     def test_letters_set_the_wanted_direction(self):
         b = new_board()
         for ch, d in (("w", UP), ("D", RIGHT), ("s", DOWN), ("A", LEFT), ("i", UP), ("l", RIGHT), ("k", DOWN), ("J", LEFT)):
@@ -867,7 +983,7 @@ class Movement(unittest.TestCase):
             b.tick()
             worst = max(worst, b.printed())
             t = b"".join(b.out)
-            for m in (b"O1EO2C", b"O2BEO1A"):
+            for m in (b"O1EO2CD#A#", b"O2BEC#O1F"):
                 if m in t:
                     seen.append(m)
         return b, seen, worst
@@ -875,9 +991,59 @@ class Movement(unittest.TestCase):
     def test_eating_dots_wakas_wa_then_ka_when_music_is_allowed(self):
         b, seen, worst = self._waka_run(0x40)
         self.assertGreaterEqual(len(seen), 4, "a dot a tick while he runs along the row")
-        self.assertEqual(seen[0], b"O1EO2C")
-        self.assertEqual(seen[:4], [b"O1EO2C", b"O2BEO1A", b"O1EO2C", b"O2BEO1A"], "wa, ka, wa, ka")
+        self.assertEqual(seen[:4], [b"O1EO2CD#A#", b"O2BEC#O1F", b"O1EO2CD#A#", b"O2BEC#O1F"], "wa, ka, wa, ka: four notes each")
         self.assertLessEqual(worst, BUDGET)
+
+    def _bump(self, delta, caps=0x40):
+        b = Board()
+        b.caps = caps
+        b.start()
+        b.skip_ready()
+        b.tick()                    # (the score and the last sound are level)
+        b.out.clear()
+        sc = b.score() + delta
+        b.mem[b.L["ps_score"]] = sc & 255
+        b.mem[b.L["ps_score"] + 1] = sc >> 8
+        b.call(b.L["draw_score"])
+        return b"".join(b.out)
+
+    def test_a_pellet_warbles(self):
+        self.assertIn(b"O2ACACACAC", self._bump(50))
+
+    def test_a_ghost_squeals(self):
+        for d in (200, 400, 800, 1600):
+            self.assertIn(b"O2CEGO3CEGO4C", self._bump(d), d)
+
+    def test_the_score_drawn_again_is_silent(self):
+        t = self._bump(0)
+        for m in (b"O2ACACACAC", b"O2CEGO3CEGO4C", b"O1EO2CD#A#", b"O2BEC#O1F"):
+            self.assertNotIn(m, t)
+
+    def test_no_ghost_sound_without_music(self):
+        self.assertNotIn(b"O2CEGO3CEGO4C", self._bump(200, 0))
+
+    def _ticks_text(self, caps, fr=0, ticks=24):
+        b = Board()
+        b.caps = caps
+        b.start()
+        b.skip_ready()
+        b.no_ghosts()
+        t = b""
+        for _ in range(ticks):
+            b.setb("ps_fr", fr)
+            b.out.clear()
+            b.tick()
+            t += b"".join(b.out)
+        return t
+
+    def test_blue_ghosts_warble_low_then_high(self):
+        t = self._ticks_text(0x40, fr=200)
+        self.assertIn(b"O4GAGAGAGA", t)
+        self.assertIn(b"O5CDCDCDCD", t)
+
+    def test_no_warble_while_the_ghosts_chase_or_without_music(self):
+        self.assertNotIn(b"O4GAGAGAGA", self._ticks_text(0x40, fr=0))
+        self.assertNotIn(b"O4GAGAGAGA", self._ticks_text(0, fr=200))
 
     def test_no_waka_without_music(self):
         b, seen, worst = self._waka_run(0)
@@ -1786,31 +1952,20 @@ class Game(unittest.TestCase):
         self.assertNotEqual(b.gpos(0), (fx, fy))
         self.assertEqual(b.cell_char(fx, fy), "δ")
 
-    # ---- the debug key
-    def test_the_debug_key_leaves_one_dot_two_cells_away(self):
+    # ---- the last dot (the debug keys ! and @ are gone: the main part needs the room)
+    def test_the_last_dot_clears_the_level(self):
         b = self.b
         b.no_ghosts()
-        b.key("!")
-        self.assertEqual(b.shown[-1], "MAZED")
-        self.assertEqual(b.byte("ps_dots"), 1)
-        self.assertEqual(b.dots_left(), 1)
-        self.assertEqual(b.cell_char(11, 14), "\u00b7")
-        dots = sum("".join(r).count("\u00b7") + "".join(r).count("\u25a0") for r in b.screen.rows)
-        self.assertEqual(dots, 1, "nothing else is left on the screen")
-        self.assertIn(b.cell_char(*b.pos()), PACS)
+        b.clear_map()
+        b.set_map_bit(11, 14, True)       # one dot, two cells from where he starts
+        b.setb("ps_dots", 1)
+        b.setb("ps_ft", 0)
         b.tick()
         b.tick()
         self.assertIn("CLEARED!", b.screen.line(2))
         for _ in range(21):
             b.tick()
         self.assertEqual(b.byte("ps_lvl"), 2)
-
-    def test_the_at_sign_gives_three_lives(self):
-        b = self.b
-        b.setb("ps_lives", 1)
-        b.key("@")
-        self.assertEqual(b.byte("ps_lives"), 3)
-        self.assertEqual(b.screen.line(24).count("(<"), 3)
 
     # ---- chomping
     def test_he_chomps_as_he_moves(self):

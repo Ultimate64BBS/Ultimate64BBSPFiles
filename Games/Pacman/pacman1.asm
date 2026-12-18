@@ -82,26 +82,86 @@ _nd     clc
 ; from the owner's MIDI file (Pac Man Death.mid): a chromatic glide down from D (64th notes at 100 bpm, 2.1 s), then the arpeggio E G B D twice; C4 is O3
 s_death .text 27, "[|MBT100L64O4DC#DC#CC#CO3BO4CO3BA#BA#AG#AG#GG#GF#GF#FF#FED#ED#DD#DC#DC#CC#CO2BA#BA#AA#AG#AEGBO3DPO2EGBO3D", 14, 0
 
-; ---- function 5: the waka sound when a dot is eaten: the two halves in turn (from the owner's MIDI, Pacman - waka waka.mid, 300 bpm, 64th notes:
-; E C F# up, then B E A down (every other note of the sweep: shorter, so the strings never queue up); T255 is the fastest tempo, a note lasts 15 ms; C4 is O3) -------------------------------------------------
-waka:   jsr api_caps
+; ---- function 5: the sounds of the game, called from draw_score; the change of the score says what was eaten (from the owner's MIDI, Pacman - waka waka.mid,
+; four of the six notes of each sweep, 64th notes at T255, 15 ms each; up E C D# A#, then down B E C# F; C4 is O3):
+;   +10 a dot: waka, wa and ka in turn    +50 a power pellet: a low warble    +100 or more a ghost (or fruit): a rising squeal ---------------------
+waka:   sec
+        lda ps_score
+        sbc ps_ls
+        tax                     ; the change, low byte
+        lda ps_score+1
+        sbc ps_ls+1
+        tay                     ; high byte (C=0: the score went down: a new game)
+        lda ps_score
+        sta ps_ls
+        lda ps_score+1
+        sta ps_ls+1
+        bcc _nw
+        sty ps_t1
+        txa
+        ora ps_t1
+        bne _sc
+        jmp siren               ; no change: the siren
+_sc
+        stx ps_t2
+        jsr api_caps
         beq _nw
+        lda ps_t1
+        bne _gh
+        lda ps_t2
+        cmp #100
+        bcs _gh
+        cmp #50
+        bcs _pe
         lda ps_wk
         eor #1
         sta ps_wk
         beq _ka
         lda #<s_wa
         ldy #>s_wa
-        jsr api_print
-        jmp _nw
+        bne _pr
 _ka     lda #<s_ka
         ldy #>s_ka
-        jsr api_print
+        bne _pr
+_pe     lda #<s_pe
+        ldy #>s_pe
+        bne _pr
+_gh     lda #<s_gh
+        ldy #>s_gh
+_pr     jsr api_print
 _nw     clc
         lda #PF_STAY
         rts
-s_wa    .text 27, "[|MBT255L64O1EO2CF#", 14, 0
-s_ka    .text 27, "[|MBT255L64O2BEO1A", 14, 0
+s_wa    .text 27, "[|MBT255L64O1EO2CD#A#", 14, 0
+s_ka    .text 27, "[|MBT255L64O2BEC#O1F", 14, 0
+s_pe    .text 27, "[|MBT255L64O2ACACACAC", 14, 0
+s_gh    .text 27, "[|MBT255L64O2CEGO3CEGO4C", 14, 0
+
+; the sound of the blue ghosts (the arcade's fast warble), every second tick (0.4 s): a low warble, then a higher one; not while they chase
+siren:  lda ps_wait
+        ora ps_ti
+        bne _sx                 ; (not while the intro plays, or he stands still)
+        lda ps_fr
+        beq _sx
+        lda ps_ticks
+        and #1
+        bne _sx
+        jsr api_caps
+        beq _sx
+        lda ps_ticks
+        and #2
+        beq _su
+        lda #<s_sd
+        ldy #>s_sd
+        bne _sp
+_su     lda #<s_su
+        ldy #>s_su
+_sp     jsr api_print
+_sx     clc
+        lda #PF_STAY
+        rts
+s_su    .text 27, "[|MBT255L64O4GAGAGAGA", 14, 0
+s_sd    .text 27, "[|MBT255L64O5CDCDCDCD", 14, 0
 
 ; ---- function 0: the score goes into the table -----------------------------------------------------------------
 record: ldx #31
